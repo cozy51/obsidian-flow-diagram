@@ -1,6 +1,8 @@
 import { App, Editor, MarkdownView, normalizePath, Notice, Plugin, SuggestModal, TFile, TFolder } from "obsidian";
 import { findMermaidBlocks } from "./obsidian/blockWriter";
 import { MermaidBlockView } from "./obsidian/MermaidBlockView";
+import { hookPele } from "./obsidian/pele";
+import { mountOnPele } from "./obsidian/peleHost";
 import { DEFAULT_SETTINGS, FlowDiagramSettings, FlowDiagramSettingTab } from "./settings";
 import { BUILTIN_TEMPLATES, firstMermaidBlock, Template } from "./templates";
 
@@ -8,6 +10,8 @@ export default class FlowDiagramPlugin extends Plugin {
 	settings: FlowDiagramSettings = { ...DEFAULT_SETTINGS };
 	/** 表示中の mermaid ブロック */
 	views = new Set<MermaidBlockView>();
+	/** Pele 経由で表示中の図を片付けて標準描画に戻す関数（プラグイン無効化時に呼ぶ） */
+	peleReleasers = new Set<() => void>();
 
 	async onload() {
 		await this.loadSettings();
@@ -15,8 +19,19 @@ export default class FlowDiagramPlugin extends Plugin {
 
 		// 標準の mermaid コードブロックの描画を引き継ぐ。
 		// flowchart 以外の図も標準表示は Obsidian 同梱の Mermaid で描画する。
+		// Obsidian 1.14 以前: mermaid コードブロックの描画を引き継ぐ
 		this.registerMarkdownCodeBlockProcessor("mermaid", (source, el, ctx) => {
-			ctx.addChild(new MermaidBlockView(this, el, source, ctx));
+			ctx.addChild(
+				new MermaidBlockView(this, el, source, {
+					sourcePath: () => ctx.sourcePath,
+					sectionInfo: (target) => ctx.getSectionInfo(target),
+				}),
+			);
+		});
+		// Obsidian 1.15 以降: mermaid は Pele で描画されるため、pele.mount を差し替える
+		this.register(hookPele((el, source, opts, original) => mountOnPele(this, el, source, opts, original), () => this.rerenderOpenNotes()));
+		this.register(() => {
+			for (const release of [...this.peleReleasers]) release();
 		});
 
 		this.addCommand({
@@ -93,6 +108,17 @@ export default class FlowDiagramPlugin extends Plugin {
 			await new Promise((r) => window.setTimeout(r, 50));
 		}
 		new Notice("Flow Diagram: 図が表示されていないため GUI 編集を開始できませんでした。図の右上の ✏ ボタンを使ってください。");
+	}
+
+	/** フックを有効にする前に描画済みの図を描き直す */
+	rerenderOpenNotes() {
+		for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {
+			const view = leaf.view;
+			if (!(view instanceof MarkdownView)) continue;
+			view.previewMode?.rerender(true);
+		}
+		// Live Preview の図はエディタ拡張の再構成で描き直される
+		this.app.workspace.updateOptions();
 	}
 
 	async loadSettings() {
