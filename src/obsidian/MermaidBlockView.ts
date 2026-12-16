@@ -22,8 +22,10 @@ import { originalPele } from "./pele";
 
 /** ブロックの置かれた場所（コードブロックプロセッサ経由か Pele 経由か）を抽象化する */
 export interface BlockHost {
-	/** ブロックのあるノートのパス。特定できない場合は null（GUI 編集できない） */
+	/** ブロックのあるノートのパス（リンク・画像の解決にも使う）。特定できない場合は null */
 	sourcePath(): string | null;
+	/** GUI 編集できない理由（埋め込み表示など）。編集できるなら null。未指定なら常に編集可 */
+	editBlocker?(): string | null;
 	/** ブロックの行範囲（開始フェンス・終了フェンス、0 始まり）。分からなければ null */
 	sectionInfo(el: HTMLElement): { lineStart: number; lineEnd: number } | null;
 	/** 標準表示を描画する。戻り値は後片付け。未指定なら Obsidian 同梱の Mermaid で描画する */
@@ -119,7 +121,9 @@ export class MermaidBlockView extends MarkdownRenderChild {
 		const flow = this.flow;
 		if (!flow) return "GUI編集（flowchart のみ対応）";
 		if (!flow.editable) return `GUI編集できません: ${flow.issues.join(" / ")}`;
-		if (!this.host.sourcePath()) return "GUI編集できません: 埋め込み表示された図です。元のノートで編集してください";
+		const hostBlocker = this.host.editBlocker?.();
+		if (hostBlocker) return `GUI編集できません: ${hostBlocker}`;
+		if (!this.host.sourcePath()) return "GUI編集できません: 図のあるノートを特定できません";
 		return null;
 	}
 

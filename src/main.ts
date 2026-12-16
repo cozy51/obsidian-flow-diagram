@@ -10,6 +10,8 @@ export default class FlowDiagramPlugin extends Plugin {
 	settings: FlowDiagramSettings = { ...DEFAULT_SETTINGS };
 	/** 表示中の mermaid ブロック */
 	views = new Set<MermaidBlockView>();
+	/** Pele 経由で表示中の図を片付けて標準描画に戻す関数（プラグイン無効化時に呼ぶ） */
+	peleReleasers = new Set<() => void>();
 
 	async onload() {
 		await this.loadSettings();
@@ -28,6 +30,9 @@ export default class FlowDiagramPlugin extends Plugin {
 		});
 		// Obsidian 1.15 以降: mermaid は Pele で描画されるため、pele.mount を差し替える
 		this.register(hookPele((el, source, opts, original) => mountOnPele(this, el, source, opts, original), () => this.rerenderOpenNotes()));
+		this.register(() => {
+			for (const release of [...this.peleReleasers]) release();
+		});
 
 		this.addCommand({
 			id: "edit-in-gui",
