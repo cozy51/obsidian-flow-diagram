@@ -2,7 +2,6 @@ import { createElement } from "react";
 import { createRoot, Root } from "react-dom/client";
 import {
 	loadMermaid,
-	MarkdownPostProcessorContext,
 	MarkdownRenderChild,
 	MarkdownView,
 	Menu,
@@ -19,6 +18,17 @@ import { serializeFlowchart } from "../flowchart/serializer";
 import { defaultView, FlowModel } from "../flowchart/types";
 import { countIdenticalBlocks, replaceMermaidBlock } from "./blockWriter";
 import type FlowDiagramPlugin from "../main";
+import { originalPele } from "./pele";
+
+/** ブロックの置かれた場所（コードブロックプロセッサ経由か Pele 経由か）を抽象化する */
+export interface BlockHost {
+	/** ブロックのあるノートのパス。特定できない場合は null（GUI 編集できない） */
+	sourcePath(): string | null;
+	/** ブロックの行範囲（開始フェンス・終了フェンス、0 始まり）。分からなければ null */
+	sectionInfo(el: HTMLElement): { lineStart: number; lineEnd: number } | null;
+	/** 標準表示を描画する。戻り値は後片付け。未指定なら Obsidian 同梱の Mermaid で描画する */
+	renderStandard?(target: HTMLElement, source: string): () => void;
+}
 
 type Mode = "standard" | "custom" | "gui";
 
@@ -41,6 +51,7 @@ export class MermaidBlockView extends MarkdownRenderChild {
 	private toolbarEl!: HTMLElement;
 	private fitSignal = 0;
 	private fullscreen = false;
+	private standardCleanup: (() => void) | null = null;
 	/** GUI 編集開始時に、このブロックと同じ内容のブロックがノート内にいくつあったか（不明なら null） */
 	private identicalCount: number | null = null;
 
@@ -48,7 +59,7 @@ export class MermaidBlockView extends MarkdownRenderChild {
 		private plugin: FlowDiagramPlugin,
 		containerEl: HTMLElement,
 		private source: string,
-		private ctx: MarkdownPostProcessorContext,
+		private host: BlockHost,
 	) {
 		super(containerEl);
 		this.parsed = parseFlowchart(source);
@@ -85,7 +96,7 @@ export class MermaidBlockView extends MarkdownRenderChild {
 		this.bodyEl = this.containerEl.createDiv({ cls: "fd-block-body" });
 		// 図をダブルクリックすると GUI 編集を開始する
 		this.bodyEl.addEventListener("dblclick", (e) => {
-			if (this.mode === "gui" || !this.flow?.editable) return;
+			if (this.mode === "gui" || this.guiBlocker()) return;
 			e.preventDefault();
 			e.stopPropagation();
 			this.enterGui();
@@ -96,18 +107,26 @@ export class MermaidBlockView extends MarkdownRenderChild {
 
 	/** このブロックの開始フェンスの行番号（取得できなければ null） */
 	lineStart(): number | null {
-		return this.ctx.getSectionInfo(this.containerEl)?.lineStart ?? null;
+		return this.host.sectionInfo(this.containerEl)?.lineStart ?? null;
 	}
 
 	get sourcePath(): string {
-		return this.ctx.sourcePath;
+		return this.host.sourcePath() ?? "";
+	}
+
+	/** GUI 編集できない理由（できるなら null） */
+	private guiBlocker(): string | null {
+		const flow = this.flow;
+		if (!flow) return "GUI編集（flowchart のみ対応）";
+		if (!flow.editable) return `GUI編集できません: ${flow.issues.join(" / ")}`;
+		if (!this.host.sourcePath()) return "GUI編集できません: 埋め込み表示された図です。元のノートで編集してください";
+		return null;
 	}
 
 	/** 外部（コマンド）から GUI 編集を開始する。開始できなければ理由を返す */
 	startGui(): string | null {
-		const flow = this.flow;
-		if (!flow) return "flowchart 以外の図は GUI 編集できません";
-		if (!flow.editable) return `GUI編集できません: ${flow.issues.join(" / ")}`;
+		const blocker = this.guiBlocker();
+		if (blocker) return blocker;
 		if (this.mode !== "gui") this.enterGui();
 		this.containerEl.scrollIntoView({ block: "nearest" });
 		return null;
@@ -115,6 +134,7 @@ export class MermaidBlockView extends MarkdownRenderChild {
 
 	onunload() {
 		this.plugin.views.delete(this);
+		this.clearStandard();
 		this.unmountReact();
 		if (this.fullscreen) document.body.removeClass("fd-has-fullscreen");
 	}
@@ -134,9 +154,11 @@ export class MermaidBlockView extends MarkdownRenderChild {
 		this.containerEl.toggleClass("fd-mode-custom", this.mode === "custom");
 		if (this.mode === "standard") {
 			this.unmountReact();
+			this.clearStandard();
 			this.bodyEl.empty();
 			void this.renderStandard();
 		} else {
+			this.clearStandard();
 			this.renderFlow();
 		}
 	}
@@ -163,16 +185,8 @@ export class MermaidBlockView extends MarkdownRenderChild {
 		this.toolbarEl.empty();
 		if (this.mode === "gui") return; // GUI 編集中はエディタ内ツールバーを使う
 		const flow = this.flow;
-		let guiTip = "GUI編集";
-		let guiDisabled = false;
-		if (!flow) {
-			guiTip = "GUI編集（flowchart のみ対応）";
-			guiDisabled = true;
-		} else if (!flow.editable) {
-			guiTip = `GUI編集できません: ${flow.issues.join(" / ")}`;
-			guiDisabled = true;
-		}
-		this.button("pencil", guiTip, () => this.enterGui(), { disabled: guiDisabled });
+		const blocker = this.guiBlocker();
+		this.button("pencil", blocker ?? "GUI編集（ダブルクリックでも開始）", () => this.enterGui(), { disabled: !!blocker });
 		this.button("code-2", "コード編集", () => void this.openCodeEditor());
 		this.button(
 			"eye",
@@ -204,6 +218,8 @@ export class MermaidBlockView extends MarkdownRenderChild {
 
 	/** 書き出し用に SVG を描画する（PNG 化できるよう HTML ラベルを使わない） */
 	private async renderExportSvg(): Promise<string> {
+		const pele = originalPele();
+		if (pele?.render) return withPeleColors(pele.render(this.source).svg);
 		const mermaid = (await loadMermaid()) as MermaidApi;
 		const directive = `%%{init: {"flowchart": {"htmlLabels": false}}}%%`;
 		let code = this.source;
@@ -221,12 +237,13 @@ export class MermaidBlockView extends MarkdownRenderChild {
 		const app = this.plugin.app;
 		try {
 			const svg = await this.renderExportSvg();
-			const note = app.vault.getAbstractFileByPath(this.ctx.sourcePath);
+			const sourcePath = this.sourcePath;
+			const note = app.vault.getAbstractFileByPath(sourcePath);
 			const base = note instanceof TFile ? note.basename : "diagram";
 			const name = `${base}-図.${kind}`;
 			const fm = app.fileManager as unknown as { getAvailablePathForAttachment?: (n: string, p: string) => Promise<string> };
 			const path = fm.getAvailablePathForAttachment
-				? await fm.getAvailablePathForAttachment(name, this.ctx.sourcePath)
+				? await fm.getAvailablePathForAttachment(name, sourcePath)
 				: normalizePath(`${note instanceof TFile && note.parent ? note.parent.path : ""}/${name}`);
 			if (kind === "svg") {
 				await app.vault.create(path, svg);
@@ -240,8 +257,22 @@ export class MermaidBlockView extends MarkdownRenderChild {
 		}
 	}
 
+	private clearStandard() {
+		const c = this.standardCleanup;
+		this.standardCleanup = null;
+		try {
+			c?.();
+		} catch (e) {
+			console.error("[flow-diagram] cleanup failed", e);
+		}
+	}
+
 	private async renderStandard() {
 		const target = this.bodyEl.createDiv({ cls: "fd-standard mermaid" });
+		if (this.host.renderStandard) {
+			this.standardCleanup = this.host.renderStandard(target, this.source);
+			return;
+		}
 		try {
 			const mermaid = (await loadMermaid()) as MermaidApi;
 			const { svg, bindFunctions } = await mermaid.render(`fd-mermaid-${++renderSeq}`, this.source);
@@ -289,11 +320,11 @@ export class MermaidBlockView extends MarkdownRenderChild {
 				onToggleFullscreen: () => this.toggleFullscreen(),
 				onOpenLink: (target: string, external: boolean) => {
 					if (external) window.open(target, "_blank");
-					else void this.plugin.app.workspace.openLinkText(target, this.ctx.sourcePath, false);
+					else void this.plugin.app.workspace.openLinkText(target, this.sourcePath, false);
 				},
 				resolveImage: (target: string) => {
 					const app = this.plugin.app;
-					const f = app.metadataCache.getFirstLinkpathDest(target, this.ctx.sourcePath);
+					const f = app.metadataCache.getFirstLinkpathDest(target, this.sourcePath);
 					return f ? app.vault.getResourcePath(f) : null;
 				},
 				newNodeLabel: this.plugin.settings.newNodeLabel,
@@ -302,7 +333,7 @@ export class MermaidBlockView extends MarkdownRenderChild {
 	}
 
 	private enterGui() {
-		if (!this.flow?.editable) return;
+		if (this.guiBlocker()) return;
 		this.mode = "gui";
 		this.identicalCount = null;
 		void this.captureIdenticalCount();
@@ -315,7 +346,7 @@ export class MermaidBlockView extends MarkdownRenderChild {
 			const view = this.findMarkdownView();
 			let text: string | null = view ? view.editor.getValue() : null;
 			if (text === null) {
-				const file = this.plugin.app.vault.getAbstractFileByPath(this.ctx.sourcePath);
+				const file = this.plugin.app.vault.getAbstractFileByPath(this.sourcePath);
 				if (file instanceof TFile) text = await this.plugin.app.vault.cachedRead(file);
 			}
 			if (text !== null) this.identicalCount = countIdenticalBlocks(text, this.source);
@@ -328,7 +359,7 @@ export class MermaidBlockView extends MarkdownRenderChild {
 		return this.plugin.app.workspace
 			.getLeavesOfType("markdown")
 			.map((l) => l.view)
-			.find((v): v is MarkdownView => v instanceof MarkdownView && v.file?.path === this.ctx.sourcePath);
+			.find((v): v is MarkdownView => v instanceof MarkdownView && v.file?.path === this.sourcePath);
 	}
 
 	private exitGui() {
@@ -364,8 +395,7 @@ export class MermaidBlockView extends MarkdownRenderChild {
 		}
 		// 2) Mermaid 本体で構文を検証
 		try {
-			const mermaid = (await loadMermaid()) as MermaidApi;
-			if (mermaid.parse) await mermaid.parse(code);
+			await validateMermaid(code);
 		} catch (e) {
 			new Notice(`Flow Diagram: Mermaid の構文検証に失敗したため保存を中止しました。\n${(e as Error).message ?? e}`);
 			return false;
@@ -384,12 +414,12 @@ export class MermaidBlockView extends MarkdownRenderChild {
 
 	private async writeBack(code: string): Promise<boolean> {
 		const app = this.plugin.app;
-		const file = app.vault.getAbstractFileByPath(this.ctx.sourcePath);
+		const file = app.vault.getAbstractFileByPath(this.sourcePath);
 		if (!(file instanceof TFile)) {
 			new Notice("Flow Diagram: 対象のファイルが見つかりません");
 			return false;
 		}
-		const info = this.ctx.getSectionInfo(this.containerEl);
+		const info = this.host.sectionInfo(this.containerEl);
 		const hint = info ? info.lineStart : null;
 		const fail = (reason: string) => {
 			const msg =
@@ -432,11 +462,11 @@ export class MermaidBlockView extends MarkdownRenderChild {
 	/** コード編集: 該当ブロックの中にカーソルを置く */
 	private async openCodeEditor() {
 		const app = this.plugin.app;
-		const info = this.ctx.getSectionInfo(this.containerEl);
+		const info = this.host.sectionInfo(this.containerEl);
 		const view = app.workspace
 			.getLeavesOfType("markdown")
 			.map((l) => l.view)
-			.find((v): v is MarkdownView => v instanceof MarkdownView && v.file?.path === this.ctx.sourcePath);
+			.find((v): v is MarkdownView => v instanceof MarkdownView && v.file?.path === this.sourcePath);
 		if (!view || !info) {
 			new Notice("Flow Diagram: このブロックはここからコード編集できません。ノートを編集モードで開いてください。");
 			return;
@@ -449,6 +479,35 @@ export class MermaidBlockView extends MarkdownRenderChild {
 		view.editor.scrollIntoView({ from: pos, to: { line: info.lineEnd, ch: 0 } }, true);
 		view.editor.focus();
 	}
+}
+
+/**
+ * Mermaid の構文検証。Obsidian 1.15 以降は描画に使われている Pele で、
+ * それより前は Obsidian 同梱の Mermaid で検証する。
+ */
+async function validateMermaid(code: string): Promise<void> {
+	const pele = originalPele();
+	if (pele?.parse) {
+		pele.parse(code);
+		return;
+	}
+	const mermaid = (await loadMermaid()) as MermaidApi;
+	if (mermaid.parse) await mermaid.parse(code);
+}
+
+/** Pele の SVG は色を CSS 変数で指定するため、画像として単体で開けるよう現在の値を埋め込む */
+const PELE_VARS = ["bg", "fg", "muted", "line", "surface", "surface-alt", "border", "accent", "font", "radius", ...[1, 2, 3, 4, 5, 6, 7, 8].map((i) => `series-${i}`)];
+function withPeleColors(svg: string): string {
+	const probe = document.body.createDiv({ cls: "pele" });
+	probe.style.display = "none";
+	const cs = getComputedStyle(probe);
+	const decls = PELE_VARS.map((v) => [v, cs.getPropertyValue(`--pele-${v}`).trim()] as const)
+		.filter(([, val]) => val)
+		.map(([v, val]) => `--pele-${v}:${val};`)
+		.join("");
+	probe.remove();
+	if (!decls) return svg;
+	return svg.replace(/<svg\b([^>]*)>/, (m) => `${m}<style>svg{${decls}}</style>`);
 }
 
 /** SVG 文字列を 2 倍解像度の PNG に変換する */

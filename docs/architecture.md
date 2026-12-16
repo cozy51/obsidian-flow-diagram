@@ -80,6 +80,18 @@ mermaid コード ──parseFlowchart──▶ { model, source }
 | GUI 編集 | React Flow を編集可能で表示。ブロック右上のボタンで切替 |
 | コード編集 | Obsidian のエディタでブロック内にカーソルを移動 |
 
+## Obsidian 1.15 以降（Pele）への対応
+
+Obsidian 1.15 以降は ```mermaid ブロックを独自エンジン Pele（npm パッケージ `pele`、MIT。`window.pele`）で描画し、閲覧モード・Live Preview とも `pele.mount(el, source, opts)` を呼ぶ。この経路では `registerMarkdownCodeBlockProcessor("mermaid")` が呼ばれない。
+
+- `src/obsidian/pele.ts`：`window.pele` を `Object.create` で包み、`mount` だけを差し替える（Pele のエクスポートは getter のみで直接書き換えられないため）。Pele は遅れて読み込まれるので見つかるまで待つ。プラグイン無効化時は元に戻す。
+- `src/obsidian/peleHost.ts`：flowchart のときだけ `MermaidBlockView` を作り、`pele.mount` と同じ形のコントローラー（`update` / `refresh` / `destroy`）を返す。flowchart 以外は元の Pele に任せる。
+  - ノートのパスは、要素を含む `MarkdownView` から求める。他のノートの埋め込み表示の中では GUI 編集を無効にする。
+  - 行番号は、Live Preview ではエディタ（CodeMirror）の `posAtDOM` から求める。閲覧モードでは分からないため、内容の一致で保存先を探す（同じ内容のブロックが複数あれば保存を中止）。
+  - 標準表示は元の `pele.mount` で描画する。
+- 保存前の構文検証は `pele.parse`、SVG/PNG 書き出しは `pele.render` を使う（Pele の SVG は色が CSS 変数なので、書き出し時に現在の値を埋め込む）。Pele がない古い Obsidian では従来どおり `loadMermaid()` を使う。
+- `window.pele` は内部 API のため、将来変わるとフックが効かなくなり標準の描画に戻る（データは失われない）。
+
 ## 書き込み
 
 - ファイルを開いている `MarkdownView` があればエディタ API（`replaceRange`）で書き換える（未保存入力との競合回避、Ctrl+Z 可能）。なければ `vault.process` で原子的に書き換える。
