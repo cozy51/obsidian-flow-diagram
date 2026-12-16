@@ -20,3 +20,9 @@ jobs:
         run: npm test
       - name: ビルド
         run: npm run build
+      - name: コミット済みのビルド成果物が最新か確認
+        run: |
+          if ! git diff --exit-code --stat -- main.js styles.css; then
+            echo "main.js / styles.css がソースと一致しません。npm run build を実行してコミットしてください。" >&2
+            exit 1
+          fi

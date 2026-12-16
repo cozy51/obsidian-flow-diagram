@@ -7,9 +7,12 @@ Obsidian 標準の Mermaid をベースに、**flowchart をマウス操作で�
 
 ## インストール
 
-> **注意**：リポジトリをそのままダウンロード・クローンしただけでは動きません。プラグイン本体の `main.js` はビルドで生成するファイルで、リポジトリには含まれていないためです（`main.js` がないと「プラグイン "flow-diagram" の読み込みに失敗しました」と表示されます）。
+> **注意**：インストールに必要なのは `main.js`・`manifest.json`・`styles.css` の 3 ファイルだけです。リポジトリ全体（`src` など）をプラグインフォルダに置く必要はありません。
 
-### リリースからインストール（推奨）
+### リポジトリから直接インストール
+リポジトリ直下の `main.js`・`manifest.json`・`styles.css` の 3 ファイルを、Vault の `.obsidian/plugins/flow-diagram/` フォルダ（なければ作成）に置き、Obsidian を再起動して「設定 → コミュニティプラグイン」で **Flow Diagram** を有効化します。
+
+### リリースからインストール
 1. [Releases](https://github.com/cozy51/obsidian-flow-diagram/releases) の最新版から `main.js`・`manifest.json`・`styles.css` の 3 ファイルをダウンロードします。
 2. Vault の `.obsidian/plugins/flow-diagram/` フォルダ（なければ作成）に 3 ファイルを置きます。
 3. Obsidian を再起動（またはコミュニティプラグイン一覧を再読み込み）し、「設定 → コミュニティプラグイン」で **Flow Diagram** を有効化します。

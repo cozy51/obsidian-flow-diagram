@@ -3,7 +3,7 @@
 Obsidian プラグイン「Flow Diagram」（ID: `flow-diagram`）。Mermaid flowchart を GUI で編集し、標準 Mermaid コードとして保存する。
 
 ## コマンド
-- `npm run build` — 型チェック + 本番ビルド（`main.js`、`styles.css` を生成）
+- `npm run build` — 型チェック + 本番ビルド（`main.js`、`styles.css` を生成）。この 2 ファイルはインストール用にコミットしている。ソースを変更したら必ずビルドしてコミットする（CI で一致を確認）
 - `npm test` — vitest（`tests/`）
 - `npm run typecheck`
 - `npm run harness` → `harness/dist/index.html` をブラウザで開くと Obsidian なしで GUI エディタを確認できる。`node scripts/smoke.cjs <出力先>` で Playwright による操作確認。
