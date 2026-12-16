@@ -77,11 +77,44 @@ export class MermaidBlockView extends MarkdownRenderChild {
 		this.containerEl.addClass("fd-block");
 		this.containerEl.style.setProperty("--fd-editor-height", `${this.plugin.settings.editorHeight}px`);
 		this.toolbarEl = this.containerEl.createDiv({ cls: "fd-block-toolbar" });
+		// Live Preview では mousedown がエディタに渡るとカーソルがブロック内へ移ってコード表示に切り替わり、
+		// ボタンの click が届かない。ボタン操作はノート側へ伝えない。
+		for (const ev of ["mousedown", "pointerdown", "mouseup", "pointerup", "dblclick"]) {
+			this.toolbarEl.addEventListener(ev, (e) => e.stopPropagation());
+		}
 		this.bodyEl = this.containerEl.createDiv({ cls: "fd-block-body" });
+		// 図をダブルクリックすると GUI 編集を開始する
+		this.bodyEl.addEventListener("dblclick", (e) => {
+			if (this.mode === "gui" || !this.flow?.editable) return;
+			e.preventDefault();
+			e.stopPropagation();
+			this.enterGui();
+		});
+		this.plugin.views.add(this);
 		this.render();
 	}
 
+	/** このブロックの開始フェンスの行番号（取得できなければ null） */
+	lineStart(): number | null {
+		return this.ctx.getSectionInfo(this.containerEl)?.lineStart ?? null;
+	}
+
+	get sourcePath(): string {
+		return this.ctx.sourcePath;
+	}
+
+	/** 外部（コマンド）から GUI 編集を開始する。開始できなければ理由を返す */
+	startGui(): string | null {
+		const flow = this.flow;
+		if (!flow) return "flowchart 以外の図は GUI 編集できません";
+		if (!flow.editable) return `GUI編集できません: ${flow.issues.join(" / ")}`;
+		if (this.mode !== "gui") this.enterGui();
+		this.containerEl.scrollIntoView({ block: "nearest" });
+		return null;
+	}
+
 	onunload() {
+		this.plugin.views.delete(this);
 		this.unmountReact();
 		if (this.fullscreen) document.body.removeClass("fd-has-fullscreen");
 	}

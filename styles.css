@@ -26,6 +26,16 @@
 .fd-block.fd-fullscreen .fd-block-toolbar {
 	opacity: 1;
 }
+/* Live Preview では右上に Obsidian 標準の「</>」ボタンがあるため、重ならないよう左へずらす */
+.cm-embed-block .fd-block-toolbar {
+	right: 36px;
+}
+/* タッチ端末などホバーできない環境では常に表示 */
+@media (hover: none) {
+	.fd-block-toolbar {
+		opacity: 1;
+	}
+}
 .fd-block-toolbar:empty {
 	display: none;
 }

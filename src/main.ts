@@ -6,6 +6,8 @@ import { BUILTIN_TEMPLATES, firstMermaidBlock, Template } from "./templates";
 
 export default class FlowDiagramPlugin extends Plugin {
 	settings: FlowDiagramSettings = { ...DEFAULT_SETTINGS };
+	/** 表示中の mermaid ブロック */
+	views = new Set<MermaidBlockView>();
 
 	async onload() {
 		await this.loadSettings();
@@ -16,6 +18,28 @@ export default class FlowDiagramPlugin extends Plugin {
 		this.registerMarkdownCodeBlockProcessor("mermaid", (source, el, ctx) => {
 			ctx.addChild(new MermaidBlockView(this, el, source, ctx));
 		});
+
+		this.addCommand({
+			id: "edit-in-gui",
+			name: "カーソル位置の図を GUI 編集",
+			editorCheckCallback: (checking, editor, view) => {
+				if (!view.file || !mermaidBlockAt(editor)) return false;
+				if (!checking) void this.editInGui(editor, view.file.path);
+				return true;
+			},
+		});
+		this.registerEvent(
+			this.app.workspace.on("editor-menu", (menu, editor, view) => {
+				const file = view.file;
+				if (!file || !mermaidBlockAt(editor)) return;
+				menu.addItem((item) =>
+					item
+						.setTitle("図を GUI 編集")
+						.setIcon("pencil")
+						.onClick(() => void this.editInGui(editor, file.path)),
+				);
+			}),
+		);
 
 		this.addCommand({
 			id: "insert-flowchart",
@@ -42,6 +66,33 @@ export default class FlowDiagramPlugin extends Plugin {
 				return true;
 			},
 		});
+	}
+
+	/**
+	 * カーソル位置の mermaid ブロックを GUI 編集で開く。
+	 * Live Preview ではカーソルがブロック内にあるとコードが表示され図が描画されないため、
+	 * カーソルをブロックの後ろへ移してから描画を待つ。
+	 */
+	async editInGui(editor: Editor, path: string) {
+		const block = mermaidBlockAt(editor);
+		if (!block) return;
+		const after = Math.min(block.end + 1, editor.lineCount() - 1);
+		if (after > block.end) editor.setCursor({ line: after, ch: 0 });
+		else {
+			// ブロックがノートの最後にある場合は、後ろに空行を足してそこへ移す
+			editor.replaceRange("\n", { line: block.end, ch: editor.getLine(block.end).length });
+			editor.setCursor({ line: block.end + 1, ch: 0 });
+		}
+		for (let i = 0; i < 40; i++) {
+			const v = [...this.views].find((x) => x.sourcePath === path && x.lineStart() === block.start);
+			if (v) {
+				const err = v.startGui();
+				if (err) new Notice(`Flow Diagram: ${err}`);
+				return;
+			}
+			await new Promise((r) => window.setTimeout(r, 50));
+		}
+		new Notice("Flow Diagram: 図が表示されていないため GUI 編集を開始できませんでした。図の右上の ✏ ボタンを使ってください。");
 	}
 
 	async loadSettings() {
@@ -83,10 +134,13 @@ function insertBlock(editor: Editor, code: string) {
 	editor.replaceSelection(`${prefix}\`\`\`mermaid\n${code}\n\`\`\`\n`);
 }
 
-function blockAtCursor(editor: Editor): string | null {
+function mermaidBlockAt(editor: Editor) {
 	const line = editor.getCursor().line;
-	const b = findMermaidBlocks(editor.getValue()).find((x) => x.start <= line && line <= x.end);
-	return b ? b.content : null;
+	return findMermaidBlocks(editor.getValue()).find((x) => x.start <= line && line <= x.end) ?? null;
+}
+
+function blockAtCursor(editor: Editor): string | null {
+	return mermaidBlockAt(editor)?.content ?? null;
 }
 
 class TemplateModal extends SuggestModal<Template> {
