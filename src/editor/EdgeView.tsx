@@ -1,15 +1,21 @@
-import { BaseEdge, Edge, EdgeLabelRenderer, EdgeProps, getBezierPath } from "@xyflow/react";
+import { BaseEdge, Edge, EdgeLabelRenderer, EdgeProps, getBezierPath, getSmoothStepPath, getStraightPath } from "@xyflow/react";
 import { useContext, useEffect, useRef, useState } from "react";
-import { LineType } from "../flowchart/types";
+import { EdgeRouting, LineType } from "../flowchart/types";
 import { EditorContext } from "./context";
 
-export type FlowEdgeData = { label: string; line: LineType };
+export type FlowEdgeData = { label: string; line: LineType; routing: EdgeRouting };
 export type FlowRFEdge = Edge<FlowEdgeData, "flow">;
 
 export function EdgeView(props: EdgeProps<FlowRFEdge>) {
 	const { id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, markerEnd, markerStart, style, selected, data } = props;
 	const ctx = useContext(EditorContext);
-	const [path, lx, ly] = getBezierPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition });
+	const routing = data?.routing ?? "bezier";
+	const [path, lx, ly] =
+		routing === "step"
+			? getSmoothStepPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, borderRadius: 6 })
+			: routing === "straight"
+				? getStraightPath({ sourceX, sourceY, targetX, targetY })
+				: getBezierPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition });
 	const editing = ctx.editingEdge === id;
 	const label = data?.label ?? "";
 	const [draft, setDraft] = useState(label);

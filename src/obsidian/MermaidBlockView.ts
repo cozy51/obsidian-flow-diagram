@@ -5,6 +5,8 @@ import {
 	MarkdownPostProcessorContext,
 	MarkdownRenderChild,
 	MarkdownView,
+	Menu,
+	normalizePath,
 	Notice,
 	setIcon,
 	setTooltip,
@@ -14,7 +16,7 @@ import { FlowEditor } from "../editor/FlowEditor";
 import { structureSignature } from "../flowchart/ops";
 import { parseFlowchart, ParseResult } from "../flowchart/parser";
 import { serializeFlowchart } from "../flowchart/serializer";
-import { FlowModel } from "../flowchart/types";
+import { defaultView, FlowModel } from "../flowchart/types";
 import { countIdenticalBlocks, replaceMermaidBlock } from "./blockWriter";
 import type FlowDiagramPlugin from "../main";
 
@@ -50,12 +52,30 @@ export class MermaidBlockView extends MarkdownRenderChild {
 	) {
 		super(containerEl);
 		this.parsed = parseFlowchart(source);
-		// 手動配置が保存されている図はカスタム表示を既定にする（配置を確認できるように）
-		this.mode = this.parsed.kind === "flowchart" && this.parsed.model.layout === "manual" ? "custom" : "standard";
+		this.mode = this.defaultMode();
+	}
+
+	/** 既定の表示モード。「自動」では手動配置や表示設定のある図をカスタム表示にする */
+	private defaultMode(): Mode {
+		const flow = this.parsed.kind === "flowchart" ? this.parsed : null;
+		if (!flow) return "standard";
+		const setting = this.plugin.settings.defaultView;
+		if (setting !== "auto") return setting;
+		const m = flow.model;
+		const d = defaultView();
+		const customized =
+			m.layout === "manual" ||
+			m.view.lanes !== d.lanes ||
+			m.view.numbering ||
+			m.view.edgeRouting !== d.edgeRouting ||
+			m.view.collapsed.length > 0 ||
+			Object.keys(m.view.nodeView).length > 0;
+		return customized ? "custom" : "standard";
 	}
 
 	onload() {
 		this.containerEl.addClass("fd-block");
+		this.containerEl.style.setProperty("--fd-editor-height", `${this.plugin.settings.editorHeight}px`);
 		this.toolbarEl = this.containerEl.createDiv({ cls: "fd-block-toolbar" });
 		this.bodyEl = this.containerEl.createDiv({ cls: "fd-block-body" });
 		this.render();
@@ -140,6 +160,51 @@ export class MermaidBlockView extends MarkdownRenderChild {
 			{ disabled: this.mode !== "custom" },
 		);
 		this.button("maximize-2", "全画面表示", () => this.toggleFullscreen());
+		const exp = this.button("download", "画像として保存（SVG・PNG）", () => {
+			const menu = new Menu();
+			menu.addItem((i) => i.setTitle("SVG として保存").setIcon("file-code").onClick(() => void this.exportImage("svg")));
+			menu.addItem((i) => i.setTitle("PNG として保存").setIcon("image").onClick(() => void this.exportImage("png")));
+			const r = exp.getBoundingClientRect();
+			menu.showAtPosition({ x: r.left, y: r.bottom });
+		});
+	}
+
+	/** 書き出し用に SVG を描画する（PNG 化できるよう HTML ラベルを使わない） */
+	private async renderExportSvg(): Promise<string> {
+		const mermaid = (await loadMermaid()) as MermaidApi;
+		const directive = `%%{init: {"flowchart": {"htmlLabels": false}}}%%`;
+		let code = this.source;
+		const lines = code.split(/\r?\n/);
+		if (lines[0]?.trim() === "---") {
+			const end = lines.findIndex((l, i) => i > 0 && l.trim() === "---");
+			if (end > 0) lines.splice(end + 1, 0, directive);
+			code = lines.join("\n");
+		} else code = `${directive}\n${code}`;
+		const { svg } = await mermaid.render(`fd-export-${++renderSeq}`, code);
+		return svg;
+	}
+
+	private async exportImage(kind: "svg" | "png") {
+		const app = this.plugin.app;
+		try {
+			const svg = await this.renderExportSvg();
+			const note = app.vault.getAbstractFileByPath(this.ctx.sourcePath);
+			const base = note instanceof TFile ? note.basename : "diagram";
+			const name = `${base}-図.${kind}`;
+			const fm = app.fileManager as unknown as { getAvailablePathForAttachment?: (n: string, p: string) => Promise<string> };
+			const path = fm.getAvailablePathForAttachment
+				? await fm.getAvailablePathForAttachment(name, this.ctx.sourcePath)
+				: normalizePath(`${note instanceof TFile && note.parent ? note.parent.path : ""}/${name}`);
+			if (kind === "svg") {
+				await app.vault.create(path, svg);
+			} else {
+				const data = await svgToPng(svg);
+				await app.vault.createBinary(path, data);
+			}
+			new Notice(`Flow Diagram: ${path} に保存しました`);
+		} catch (e) {
+			new Notice(`Flow Diagram: 画像の保存に失敗しました: ${(e as Error).message ?? e}`);
+		}
 	}
 
 	private async renderStandard() {
@@ -189,6 +254,16 @@ export class MermaidBlockView extends MarkdownRenderChild {
 				onSave: (m: FlowModel) => this.save(m),
 				onCancel: () => this.exitGui(),
 				onToggleFullscreen: () => this.toggleFullscreen(),
+				onOpenLink: (target: string, external: boolean) => {
+					if (external) window.open(target, "_blank");
+					else void this.plugin.app.workspace.openLinkText(target, this.ctx.sourcePath, false);
+				},
+				resolveImage: (target: string) => {
+					const app = this.plugin.app;
+					const f = app.metadataCache.getFirstLinkpathDest(target, this.ctx.sourcePath);
+					return f ? app.vault.getResourcePath(f) : null;
+				},
+				newNodeLabel: this.plugin.settings.newNodeLabel,
 			}),
 		);
 	}
@@ -224,7 +299,7 @@ export class MermaidBlockView extends MarkdownRenderChild {
 	}
 
 	private exitGui() {
-		this.mode = this.flow?.model.layout === "manual" ? "custom" : "standard";
+		this.mode = this.defaultMode();
 		this.unmountReact();
 		this.render();
 	}
@@ -341,4 +416,35 @@ export class MermaidBlockView extends MarkdownRenderChild {
 		view.editor.scrollIntoView({ from: pos, to: { line: info.lineEnd, ch: 0 } }, true);
 		view.editor.focus();
 	}
+}
+
+/** SVG 文字列を 2 倍解像度の PNG に変換する */
+async function svgToPng(svg: string): Promise<ArrayBuffer> {
+	const doc = new DOMParser().parseFromString(svg, "image/svg+xml");
+	const el = doc.documentElement;
+	const vb = el.getAttribute("viewBox")?.split(/[\s,]+/).map(Number);
+	const w = vb && vb.length === 4 ? vb[2] : Number.parseFloat(el.getAttribute("width") ?? "800");
+	const h = vb && vb.length === 4 ? vb[3] : Number.parseFloat(el.getAttribute("height") ?? "600");
+	el.setAttribute("width", String(w));
+	el.setAttribute("height", String(h));
+	const xml = new XMLSerializer().serializeToString(el);
+	const url = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(xml)}`;
+	const img = new Image();
+	await new Promise<void>((resolve, reject) => {
+		img.onload = () => resolve();
+		img.onerror = () => reject(new Error("SVG を画像として読み込めませんでした"));
+		img.src = url;
+	});
+	const scale = 2;
+	const canvas = document.createElement("canvas");
+	canvas.width = Math.ceil(w * scale);
+	canvas.height = Math.ceil(h * scale);
+	const g = canvas.getContext("2d");
+	if (!g) throw new Error("canvas を利用できません");
+	g.fillStyle = "#ffffff";
+	g.fillRect(0, 0, canvas.width, canvas.height);
+	g.drawImage(img, 0, 0, canvas.width, canvas.height);
+	const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+	if (!blob) throw new Error("PNG の作成に失敗しました");
+	return blob.arrayBuffer();
 }

@@ -1,7 +1,8 @@
 import { Handle, NodeProps, Position, Node } from "@xyflow/react";
-import { useContext, useEffect, useRef, useState } from "react";
+import { CSSProperties, Fragment, MouseEvent, useContext, useEffect, useRef, useState } from "react";
 import { Direction, Shape } from "../flowchart/types";
 import { EditorContext } from "./context";
+import { NodeLook, parseLabel } from "./display";
 
 export type FlowNodeData = {
 	label: string;
@@ -9,7 +10,24 @@ export type FlowNodeData = {
 	w: number;
 	h: number;
 	direction: Direction;
+	look: NodeLook;
+	fs: number;
+	/** 階層番号 */
+	number?: string;
+	/** 折りたたみで隠れているノード数（折りたたみ中のみ） */
+	collapsedCount?: number;
+	/** 子を持つか（折りたたみボタンの表示用） */
+	hasChildren: boolean;
+	gate: "and" | "or" | null;
+	/** 検索に一致 */
+	match: boolean;
 };
+
+/** FTA ゲートの記号 */
+function gatePath(gate: "and" | "or", w: number, h: number): string {
+	if (gate === "and") return `M1,${h - 1} L1,${h / 2} A${w / 2 - 1},${h / 2 - 1} 0 0 1 ${w - 1},${h / 2} L${w - 1},${h - 1} Z`;
+	return `M1,${h - 1} Q${w / 2},${h * 0.62} ${w - 1},${h - 1} Q${w * 0.9},${h * 0.25} ${w / 2},1 Q${w * 0.1},${h * 0.25} 1,${h - 1} Z`;
+}
 
 export type FlowRFNode = Node<FlowNodeData, "flow">;
 
@@ -106,10 +124,39 @@ export function NodeView({ id, data, selected }: NodeProps<FlowRFNode>) {
 	}, [editing]);
 
 	const commit = () => ctx.commitLabel(id, draft);
+	const look = data.look;
+	const pathStyle: CSSProperties = {
+		fill: look.fill,
+		stroke: look.stroke,
+		strokeWidth: look.strokeWidth,
+		strokeDasharray: look.strokeDasharray,
+	};
+	const textStyle: CSSProperties = { color: look.color, fontWeight: look.fontWeight as CSSProperties["fontWeight"], fontSize: data.fs, lineHeight: `${Math.round(data.fs * 1.55)}px` };
+
+	const renderLabel = () =>
+		parseLabel(data.label).map((p, i) => {
+			if (p.type === "text") return <Fragment key={i}>{p.text}</Fragment>;
+			if (p.type === "image") {
+				const src = ctx.resolveImage(p.target);
+				return src ? <img key={i} className="fd-node-image" src={src} alt={p.target} draggable={false} /> : <Fragment key={i}>{`🖼 ${p.target}`}</Fragment>;
+			}
+			const open = (e: MouseEvent) => {
+				// 編集中はノード選択を優先し、Ctrl/⌘+クリックでリンクを開く
+				if (!ctx.readOnly && !(e.ctrlKey || e.metaKey)) return;
+				e.preventDefault();
+				e.stopPropagation();
+				ctx.openLink(p.target, p.external);
+			};
+			return (
+				<a key={i} className="fd-link" title={ctx.readOnly ? p.target : `${p.target}（Ctrl/⌘+クリックで開く）`} onClick={open}>
+					{p.text}
+				</a>
+			);
+		});
 
 	return (
 		<div
-			className={`fd-node fd-shape-${data.shape}${selected ? " is-selected" : ""}`}
+			className={`fd-node fd-shape-${data.shape}${selected ? " is-selected" : ""}${data.match ? " is-match" : ""}${data.gate ? " is-gate" : ""}`}
 			style={{ width: data.w, height: data.h }}
 			onDoubleClick={(e) => {
 				if (ctx.readOnly) return;
@@ -118,8 +165,22 @@ export function NodeView({ id, data, selected }: NodeProps<FlowRFNode>) {
 			}}
 		>
 			<svg className="fd-node-shape" width={data.w} height={data.h}>
-				<path d={shapePath(data.shape, data.w, data.h)} />
+				<path d={data.gate ? gatePath(data.gate, data.w, data.h) : shapePath(data.shape, data.w, data.h)} style={pathStyle} />
 			</svg>
+			{data.number ? <span className="fd-node-number">{data.number}</span> : null}
+			{data.hasChildren && (data.collapsedCount !== undefined || !ctx.readOnly) ? (
+				<button
+					className={`fd-collapse nodrag nopan${data.collapsedCount !== undefined ? " is-collapsed" : ""}`}
+					title={data.collapsedCount !== undefined ? `展開する（${data.collapsedCount} 件を表示）` : "この先を折りたたむ"}
+					aria-label={data.collapsedCount !== undefined ? "展開する" : "折りたたむ"}
+					onClick={(e) => {
+						e.stopPropagation();
+						ctx.toggleCollapse(id);
+					}}
+				>
+					{data.collapsedCount !== undefined ? `+${data.collapsedCount}` : "−"}
+				</button>
+			) : null}
 			{editing ? (
 				<textarea
 					ref={taRef}
@@ -141,7 +202,9 @@ export function NodeView({ id, data, selected }: NodeProps<FlowRFNode>) {
 					}}
 				/>
 			) : (
-				<div className="fd-node-label">{data.label}</div>
+				<div className={`fd-node-label${data.gate ? " fd-gate-label" : ""}`} style={textStyle}>
+					{renderLabel()}
+				</div>
 			)}
 			<Handle type="target" position={hp.target} isConnectable={!ctx.readOnly} />
 			<Handle type="source" position={hp.source} isConnectable={!ctx.readOnly} />

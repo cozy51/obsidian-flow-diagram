@@ -14,6 +14,9 @@ export interface EditorContextValue {
 	startEdgeEdit(key: string): void;
 	commitEdgeLabel(key: string, label: string): void;
 	insertOnEdge(key: string): void;
+	toggleCollapse(id: string): void;
+	openLink(target: string, external: boolean): void;
+	resolveImage(target: string): string | null;
 }
 
 const noop = () => undefined;
@@ -30,4 +33,7 @@ export const EditorContext = createContext<EditorContextValue>({
 	startEdgeEdit: noop,
 	commitEdgeLabel: noop,
 	insertOnEdge: noop,
+	toggleCollapse: noop,
+	openLink: noop,
+	resolveImage: () => null,
 });

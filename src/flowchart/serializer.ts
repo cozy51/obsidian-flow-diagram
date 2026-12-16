@@ -343,6 +343,13 @@ function metaLines(source: SourceDoc, model: FlowModel, ind: string): string[] {
 	return out;
 }
 
+/** メタ情報の内容が変わっていなければ元の行をそのまま使う */
+function metaChanged(source: SourceDoc, original: FlowModel, model: FlowModel): boolean {
+	const a = metaLines(source, original, "").join("\n");
+	const b = metaLines(source, model, "").join("\n");
+	return a !== b;
+}
+
 function finish(out: string[], meta: string[], eol: string): string {
 	if (meta.length > 0) {
 		if (out.length > 0 && out[out.length - 1].trim() !== "") out.push("");
@@ -423,11 +430,15 @@ export function serializeFlowchart(source: SourceDoc, original: FlowModel, model
 	const sgById = new Map(model.subgraphs.map((s) => [s.id, s]));
 	const origSg = new Map(original.subgraphs.map((s) => [s.id, s]));
 	const sgStack: string[] = [];
+	const regenMeta = metaChanged(source, original, model);
 	source.lines.forEach((l, idx) => {
 		switch (l.kind) {
 			case "raw":
 			case "sgDirection":
 				out.push(l.text);
+				break;
+			case "meta":
+				if (!regenMeta) out.push(l.text);
 				break;
 			case "sgEnd": {
 				const sg = sgStack.pop();
@@ -463,7 +474,7 @@ export function serializeFlowchart(source: SourceDoc, original: FlowModel, model
 	});
 	if (source.insertAfter >= source.lines.length) out.push(...extra);
 	out.push(...trailingDecls(ctx, ind));
-	return finish(out, metaLines(source, model, ind), source.eol);
+	return finish(out, regenMeta ? metaLines(source, model, ind) : [], source.eol);
 }
 
 /** グループ構成が変わった場合の整形出力 */
@@ -512,6 +523,7 @@ function serializeRestructured(source: SourceDoc, original: FlowModel, model: Fl
 	for (let i = headerIdx + 1; i < lines.length; i++) {
 		const l = lines[i];
 		if (l.kind === "stmts" || l.kind === "sgStart" || l.kind === "sgEnd" || l.kind === "sgDirection" || l.kind === "header") continue;
+		if (l.kind === "meta") continue;
 		if (l.kind === "raw") {
 			if (l.text.trim() === "") continue;
 			rest.push(`${ind}${l.text.trim()}`);
@@ -522,6 +534,9 @@ function serializeRestructured(source: SourceDoc, original: FlowModel, model: Fl
 	}
 	out.push(...rest);
 	out.push(...trailingDecls(ctx, ind));
-	return finish(out, metaLines(source, model, ind), source.eol);
+	const meta = metaChanged(source, original, model)
+		? metaLines(source, model, ind)
+		: lines.filter((l) => l.kind === "meta").map((l) => `${ind}${(l as { text: string }).text.trim()}`);
+	return finish(out, meta, source.eol);
 }
 

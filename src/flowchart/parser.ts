@@ -49,6 +49,8 @@ export type Stmt = NodeStmt | ChainStmt;
 
 export type SourceLine =
 	| { kind: "raw"; text: string }
+	/** "%% flow-diagram:" 行（内容が変わらなければそのまま出力する） */
+	| { kind: "meta"; text: string }
 	| { kind: "header"; text: string; keyword: string }
 	| { kind: "stmts"; text: string; indent: string; stmts: Stmt[] }
 	| { kind: "sgStart"; text: string; indent: string; id: string }
@@ -530,7 +532,8 @@ export function parseFlowchart(code: string): ParseResult {
 			const body = t.slice(2).trim();
 			if (body.startsWith(META_PREFIX)) {
 				parseMeta(body.slice(META_PREFIX.length), model, metaExtra, issues, text);
-				continue; // メタ行は書き戻し時に再生成する
+				lines.push({ kind: "meta", text });
+				continue;
 			}
 			lines.push({ kind: "raw", text });
 			continue;
