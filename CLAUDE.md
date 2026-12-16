@@ -19,5 +19,6 @@ Obsidian プラグイン「Flow Diagram」（ID: `flow-diagram`）。Mermaid flo
 - 未変更行は一字一句維持する。未対応構文は削除せず、GUI 編集を無効にする。
 - 書き戻しロジックを変更したら、ラウンドトリップ（無編集で同一）と `mermaid.parse` 検証のテストを追加・確認する。
 - UI 文言・ツールチップは日本語。色は Obsidian の CSS 変数を使う。
-- Phase 3 の機能を先回りして実装しない（`docs/roadmap.md`）。
+- 機能は独立させ、使わない機能で通常操作が複雑にならないようにする（`docs/roadmap.md`）。
+- `fd` で始まる classDef 名（`fdRootCause` など）は本プラグインの分類用（`src/flowchart/categories.ts`）。
 - 報告では「自動テストで確認」「ブラウザで確認」「Obsidian 実機で未確認」を区別する。

@@ -1,7 +1,7 @@
 {
   "id": "flow-diagram",
   "name": "Flow Diagram",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "minAppVersion": "1.5.0",
   "description": "Mermaid flowchart を GUI で直感的に作成・編集します。保存形式は標準の Mermaid コードです。",
   "author": "cozy51",

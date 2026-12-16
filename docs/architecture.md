@@ -16,13 +16,19 @@ src/
     parser.ts                   Mermaid → モデル + 元ソース構造（SourceDoc）
     serializer.ts               モデル + SourceDoc → Mermaid（未変更行は原文維持）
     ops.ts                      編集操作（純粋関数）と構造比較
+    style.ts                    style 文字列（fill:…,stroke:…）の解析・生成
+    categories.ts               分類（なぜなぜ・FTA 等）と既定 classDef
   editor/                       GUI（React / React Flow。Obsidian に依存しない）
     FlowEditor.tsx              エディタ本体（履歴・キー操作・ツールバー）
     NodeView.tsx / EdgeView.tsx ノード・接続線の描画と文字編集
-    layout.ts                   dagre による自動配置、サイズ概算、subgraph 枠
+    PropertiesPanel.tsx         選択中のノード・接続線・グループの設定
+    display.ts                  style/classDef から表示色の算出、折りたたみ、階層番号、リンク解析
+    layout.ts                   dagre による自動配置、サイズ概算、subgraph 枠、スイムレーン
   obsidian/
     MermaidBlockView.ts         ブロック単位の表示モード管理・保存処理
     blockWriter.ts              Markdown 中の対象ブロックだけを置換（競合検知）
+  settings.ts                   設定と設定画面
+  templates.ts                  内蔵テンプレート
   styles.css                    Obsidian の CSS 変数を使ったスタイル
 ```
 
@@ -48,23 +54,29 @@ mermaid コード ──parseFlowchart──▶ { model, source }
 
 パーサーはソースを行の列（`SourceLine[]`）として保持する。
 
-- `raw` 行：コメント、空行、`style`、`classDef`、`subgraph`、`end` など。**常に原文のまま**出力する。
+- `raw` 行：コメント、空行、`classDef`、`accTitle` など GUI で扱わない行。**常に原文のまま**出力する。
 - `stmts` 行：ノード定義・接続線。各ノード参照（`Occ`）と接続線キーを保持する。
 - `header` 行：方向が変わったときだけ書き換える。
-- `%% flow-diagram:` 行：読み込み時に取り除き、保存時に末尾へ再生成する。
+- `sgStart` / `sgEnd` / `sgDirection` 行：グループ名・方向が変わったときだけ書き換える。
+- `style` / `class` / `click` / `linkStyle` 行：対象が削除された・値が変わった場合だけ書き換える（`linkStyle` は番号を最終的な接続線の順に付け替える）。
+- `meta` 行（`%% flow-diagram:`）：メタ情報が変わらなければ原文のまま、変われば取り除いて末尾に再生成する。
 
 保存時は各 `stmts` 行について「元モデルで生成した正規形」と「現モデルで生成した正規形」を比較し、**同じなら原文、違えば正規形**を出力する。これにより、触っていない行は空白・書式・ラベル表記まで一切変わらない。
 
 - 削除された接続線を含む連結行（`A --> B --> C`）は、残る区間ごとに分割する。
 - 接続先が変わった接続線、新しい接続線・ノードは、トップレベルの最後の文の直後に追加する。
 - ラベルを変更したノードに定義（`A["..."]`）を伴う出現がない場合は、最初の出現を定義付きにする。
+- 新しいノードは所属グループの `end` の直前に追加する。新しい `style` / `class` / `linkStyle` 行と、使われているが未定義の分類用 `classDef` は末尾（メタ情報の前）に追加する。
+
+### 組み直しモード
+グループ構造（追加・削除・親・並び順・方向）や既存ノードの所属が変わった場合、行単位の差分では Mermaid の所属規則（`end` が最初に来る subgraph がノードを取る）を保証できない。このときは `serializeRestructured` で、ヘッダーより前の行 → ヘッダー → トップレベルのノード定義 → グループ（入れ子・メンバー定義）→ すべての接続線 → 残りの行（コメント・style 等を元の順で）→ 追加の宣言 → メタ情報 の順に出力する。所属が Mermaid 本体の解析結果と一致することを `tests/phase2.test.ts` で確認している。
 
 ## 表示モード
 
 | モード | 実装 |
 |---|---|
 | 標準表示 | `loadMermaid()` で Obsidian 同梱の Mermaid を取得して描画 |
-| カスタム表示 | React Flow を読み取り専用で表示（手動配置を反映）。手動配置のある図は既定でこちら |
+| カスタム表示 | React Flow を読み取り専用で表示（手動配置・レーン・番号・折りたたみ等を反映）。設定が「自動」の場合、手動配置や表示設定のある図は既定でこちら |
 | GUI 編集 | React Flow を編集可能で表示。ブロック右上のボタンで切替 |
 | コード編集 | Obsidian のエディタでブロック内にカーソルを移動 |
 
@@ -92,4 +104,4 @@ mermaid コード ──parseFlowchart──▶ { model, source }
 | dagre (@dagrejs/dagre) | 採用 | MIT、軽量。Mermaid の既定レイアウトも dagre 系で配置が近い |
 | ELK.js | 不採用（現時点） | EPL-2.0、サイズが大きい（約 1.4MB）。必要になれば Phase 3 で再検討 |
 
-本番ビルドの `main.js` は約 410KB（React・React Flow・dagre を含む）。
+本番ビルドの `main.js` は約 470KB（React・React Flow・dagre を含む）。
