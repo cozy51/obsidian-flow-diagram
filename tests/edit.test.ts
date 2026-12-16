@@ -176,8 +176,9 @@ describe("GUI 編集操作の書き戻し", () => {
     B -->|Yes| C["処理"]
     subgraph S1 ["グループ"]
         C --> E
+        N1["完了"]
     end
-    E --> N1["完了"]
+    E --> N1
     classDef start fill:#f9f,stroke:#333
     style B fill:#bbf
     click C "https://example.com"`);

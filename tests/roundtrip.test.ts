@@ -113,11 +113,11 @@ describe("解析結果", () => {
 	});
 	it("subgraph の所属を判定する", () => {
 		const r = parseOk(SAMPLES.preserve);
-		expect(r.model.subgraphs).toEqual([{ id: "S1", title: "グループ", parent: null }]);
+		expect(r.model.subgraphs).toEqual([{ id: "S1", title: "グループ", parent: null, direction: null }]);
 		expect(r.model.nodeParent.E).toBe("S1");
 		expect(r.model.nodeParent.C).toBe("S1");
 		expect(r.model.nodeParent.A).toBeNull();
-		expect(r.source.hasLinkStyle).toBe(true);
+		expect(r.model.edges[0].style).toBe("stroke:#f00");
 	});
 	it("flowchart 以外は対象外", () => {
 		expect(parseFlowchart("sequenceDiagram\n  A->>B: hi").kind).toBe("not-flowchart");

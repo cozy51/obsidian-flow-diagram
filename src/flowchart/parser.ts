@@ -1,4 +1,6 @@
+import { normalizeProps, mergeProps } from "./style";
 import {
+	defaultView,
 	Direction,
 	FlowEdge,
 	FlowModel,
@@ -13,8 +15,8 @@ import {
 /**
  * Mermaid flowchart の「行単位・情報非破壊」パーサー。
  *
- * - 解釈できた文（ノード定義・接続線）は構造として保持する
- * - コメント・style・classDef 等は行テキストのまま保持する（raw 行）
+ * - 解釈できた文（ノード定義・接続線・style・class・linkStyle・subgraph）は構造として保持する
+ * - コメント・classDef 等は行テキストのまま保持する（raw 行）
  * - 解釈できない構造的な行があれば editable=false とし、GUI 編集を禁止する
  *   （未対応構文を勝手に削除しないため）
  */
@@ -48,7 +50,18 @@ export type Stmt = NodeStmt | ChainStmt;
 export type SourceLine =
 	| { kind: "raw"; text: string }
 	| { kind: "header"; text: string; keyword: string }
-	| { kind: "stmts"; text: string; indent: string; stmts: Stmt[] };
+	| { kind: "stmts"; text: string; indent: string; stmts: Stmt[] }
+	| { kind: "sgStart"; text: string; indent: string; id: string }
+	| { kind: "sgEnd"; text: string }
+	| { kind: "sgDirection"; text: string; sg: string }
+	/** style ID props */
+	| { kind: "style"; text: string; indent: string; id: string; props: string }
+	/** class ID1,ID2 className */
+	| { kind: "class"; text: string; indent: string; ids: string[]; cls: string }
+	/** click ID ... */
+	| { kind: "click"; text: string; id: string }
+	/** linkStyle 0,1 props（indices=null は default） */
+	| { kind: "linkStyle"; text: string; indent: string; indices: number[] | null; rest: string };
 
 export interface SourceDoc {
 	eol: string;
@@ -60,8 +73,8 @@ export interface SourceDoc {
 	insertAfter: number;
 	/** 解釈できなかった flow-diagram メタ行（そのまま保持する） */
 	metaExtra: string[];
-	/** linkStyle を含むか（接続線の順序変更に注意が必要） */
-	hasLinkStyle: boolean;
+	/** 元の接続線の並び（linkStyle の番号 = この配列の添字） */
+	edgeOrder: string[];
 }
 
 export type ParseResult =
@@ -74,11 +87,12 @@ export type ParseResult =
 			issues: string[];
 	  };
 
-const RAW_KEYWORDS = /^(style|classDef|class|linkStyle|click|direction|accTitle|accDescr|title)\b/;
+const RAW_KEYWORDS = /^(classDef|accTitle|accDescr|title)\b/;
 const HEADER_RE = /^(flowchart|graph)(?:\s+(TB|TD|BT|LR|RL))?\s*;?\s*$/i;
 const HEADER_START_RE = /^(flowchart|graph)\b/i;
 const ID_RE = /[\p{L}\p{N}_]+(?:[-.][\p{L}\p{N}_]+)*/uy;
 const CLS_RE = /:::([\p{L}\p{N}_-]+)/uy;
+const SIMPLE_ID = /^[\p{L}\p{N}_]+(?:[-.][\p{L}\p{N}_]+)*$/u;
 
 interface ShapeOpen {
 	open: string;
@@ -206,10 +220,11 @@ function parseOcc(s: string, pos: number, ctx: Ctx): [Occ, number] {
 
 	let node = ctx.nodes.get(id);
 	if (!node) {
-		node = { id, label: id, shape: "rect", markdown: false };
+		node = { id, label: id, shape: "rect", markdown: false, classes: [] };
 		ctx.nodes.set(id, node);
 		ctx.nodeOrder.push(id);
 	}
+	if (cls && !node.classes.includes(cls)) node.classes.push(cls);
 	if (def && label !== null && shape) {
 		node.label = label;
 		node.shape = shape;
@@ -328,7 +343,7 @@ function parseStmt(s: string, ctx: Ctx): Stmt {
 		pos = next[1];
 		const from = occs[occs.length - 1].id;
 		const key = `e${++ctx.edgeSeq}`;
-		ctx.edges.push({ key, from, to: next[0].id, ...lk[0] });
+		ctx.edges.push({ key, from, to: next[0].id, ...lk[0], style: "" });
 		links.push(key);
 		occs.push(next[0]);
 	}
@@ -378,7 +393,9 @@ function parseSubgraphHeader(rest: string, seq: number): { id: string; title: st
 
 function parseMeta(body: string, model: FlowModel, extra: string[], issues: string[], rawLine: string) {
 	const parts = body.trim().split(/\s+/);
-	if (parts[0] === "pos" && parts.length === 4) {
+	const v = model.view;
+	const head = parts[0];
+	if (head === "pos" && parts.length === 4) {
 		const x = Number(parts[2]);
 		const y = Number(parts[3]);
 		if (Number.isFinite(x) && Number.isFinite(y)) {
@@ -386,19 +403,40 @@ function parseMeta(body: string, model: FlowModel, extra: string[], issues: stri
 			return;
 		}
 	}
-	let known = parts.length > 0;
-	for (const kv of parts) {
-		const [k, v] = kv.split("=");
-		if (k === "version") {
-			const n = Number(v);
-			if (!Number.isFinite(n) || n > META_VERSION) {
-				issues.push(`このブロックは新しいバージョン (version=${v}) の Flow Diagram で保存されています`);
+	if (head === "collapse" && parts.length === 2) {
+		v.collapsed.push(parts[1]);
+		return;
+	}
+	if ((head === "node" || head === "lane") && parts.length >= 3) {
+		const kv = Object.fromEntries(parts.slice(2).map((p) => p.split("=")));
+		if (head === "node") {
+			const nv: { w?: number; h?: number; fs?: number } = {};
+			for (const k of ["w", "h", "fs"] as const) {
+				const n = Number(kv[k]);
+				if (kv[k] !== undefined && Number.isFinite(n) && n > 0) nv[k] = n;
 			}
-		} else if (k === "layout" && (v === "manual" || v === "auto")) {
-			model.layout = v;
-		} else {
-			known = false;
+			v.nodeView[parts[1]] = nv;
+			return;
 		}
+		const n = Number(kv.size);
+		if (Number.isFinite(n) && n > 0) {
+			v.laneSize[parts[1]] = n;
+			return;
+		}
+	}
+	let known = parts.length > 0 && parts.every((p) => p.includes("="));
+	for (const kv of parts) {
+		const [k, val] = kv.split("=");
+		if (k === "version") {
+			const n = Number(val);
+			if (!Number.isFinite(n) || n > META_VERSION) {
+				issues.push(`このブロックは新しいバージョン (version=${val}) の Flow Diagram で保存されています`);
+			}
+		} else if (k === "layout" && (val === "manual" || val === "auto")) model.layout = val;
+		else if (k === "edge" && (val === "bezier" || val === "step" || val === "straight")) v.edgeRouting = val;
+		else if (k === "lanes" && (val === "horizontal" || val === "vertical" || val === "none")) v.lanes = val;
+		else if (k === "numbering") v.numbering = val === "on";
+		else known = false;
 	}
 	if (!known) extra.push(rawLine.trim());
 }
@@ -437,11 +475,13 @@ export function parseFlowchart(code: string): ParseResult {
 		nodeParent: {},
 		layout: "auto",
 		positions: {},
+		styles: {},
+		classDefs: {},
+		view: defaultView(),
 	};
 	const ctx: Ctx = { nodes: new Map(), nodeOrder: [], edges: [], edgeSeq: 0 };
 	const metaExtra: string[] = [];
 	let keyword = "flowchart";
-	let hasLinkStyle = false;
 
 	for (let k = 0; k < headerIdx; k++) lines.push({ kind: "raw", text: texts[k] });
 
@@ -457,15 +497,29 @@ export function parseFlowchart(code: string): ParseResult {
 	}
 
 	const sgStack: string[] = [];
+	/** subgraph ごとの直接の言及 */
+	const mentions = new Map<string, string[]>();
+	/** Mermaid と同じく「end が先に来た subgraph」がノードを所有する */
+	const owner = new Map<string, string>();
+	const classLines: { ids: string[]; cls: string }[] = [];
+	const linkStyles: { indices: number[]; rest: string }[] = [];
 	let sgSeq = 0;
 	let insertAfter = lines.length - 1;
 	let indent: string | null = null;
 	let inAccBlock = false;
 
+	const mention = (id: string) => {
+		const sg = sgStack[sgStack.length - 1];
+		if (sg) mentions.get(sg)?.push(id);
+	};
+
 	for (i = headerIdx + 1; i < texts.length; i++) {
 		const text = texts[i];
 		const t = text.trim();
 		const lineNo = i + 1;
+		const lineIndent = /^\s*/.exec(text)?.[0] ?? "";
+		const topLevel = sgStack.length === 0;
+		let m: RegExpExecArray | null;
 
 		if (inAccBlock) {
 			lines.push({ kind: "raw", text });
@@ -487,47 +541,69 @@ export function parseFlowchart(code: string): ParseResult {
 		}
 		if (/^subgraph\b/.test(t)) {
 			const sg = parseSubgraphHeader(t.slice("subgraph".length), ++sgSeq);
-			const sub: FlowSubgraph = { id: sg.id, title: sg.title, parent: sgStack[sgStack.length - 1] ?? null };
+			if (model.subgraphs.some((s) => s.id === sg.id)) issues.push(`${lineNo}行目: subgraph ID "${sg.id}" が重複しています`);
+			const sub: FlowSubgraph = { id: sg.id, title: sg.title, parent: sgStack[sgStack.length - 1] ?? null, direction: null };
 			model.subgraphs.push(sub);
 			sgStack.push(sg.id);
-			lines.push({ kind: "raw", text });
+			mentions.set(sg.id, []);
+			lines.push({ kind: "sgStart", text, indent: lineIndent, id: sg.id });
 			continue;
 		}
 		if (/^end\s*;?$/.test(t)) {
-			if (sgStack.length === 0) issues.push(`${lineNo}行目: 対応する subgraph のない end`);
-			sgStack.pop();
-			lines.push({ kind: "raw", text });
+			const sg = sgStack.pop();
+			if (!sg) issues.push(`${lineNo}行目: 対応する subgraph のない end`);
+			else for (const id of mentions.get(sg) ?? []) if (!owner.has(id)) owner.set(id, sg);
+			lines.push({ kind: "sgEnd", text });
 			if (sgStack.length === 0) insertAfter = lines.length - 1;
 			continue;
 		}
-		if (RAW_KEYWORDS.test(t)) {
-			if (t.startsWith("linkStyle")) hasLinkStyle = true;
+		if ((m = /^direction\s+(TB|TD|BT|LR|RL)\s*;?$/i.exec(t))) {
+			const sg = sgStack[sgStack.length - 1];
+			if (sg) {
+				const sub = model.subgraphs.find((s) => s.id === sg) as FlowSubgraph;
+				sub.direction = normalizeDirection(m[1]);
+				lines.push({ kind: "sgDirection", text, sg });
+			} else lines.push({ kind: "raw", text });
+			continue;
+		}
+		if ((m = /^style\s+(\S+)\s+(.+?)\s*;?$/.exec(t)) && SIMPLE_ID.test(m[1])) {
+			model.styles[m[1]] = mergeProps(model.styles[m[1]] ?? "", m[2]);
+			lines.push({ kind: "style", text, indent: lineIndent, id: m[1], props: normalizeProps(m[2]) });
+			continue;
+		}
+		if ((m = /^class\s+(\S+)\s+([\p{L}\p{N}_-]+)\s*;?$/u.exec(t))) {
+			const ids = m[1].split(",").map((x) => x.trim());
+			if (ids.every((x) => SIMPLE_ID.test(x))) {
+				classLines.push({ ids, cls: m[2] });
+				lines.push({ kind: "class", text, indent: lineIndent, ids, cls: m[2] });
+				continue;
+			}
+		}
+		if ((m = /^click\s+(\S+)/.exec(t))) {
+			lines.push({ kind: "click", text, id: m[1] });
+			continue;
+		}
+		if ((m = /^linkStyle\s+(default|\d+(?:\s*,\s*\d+)*)\s+(.+?)\s*;?$/.exec(t))) {
+			const indices = m[1] === "default" ? null : m[1].split(",").map((x) => Number(x.trim()));
+			if (indices) linkStyles.push({ indices, rest: m[2] });
+			lines.push({ kind: "linkStyle", text, indent: lineIndent, indices, rest: m[2] });
+			continue;
+		}
+		if ((m = /^classDef\s+(\S+)\s+(.+?)\s*;?$/.exec(t))) {
+			for (const name of m[1].split(",")) model.classDefs[name.trim()] = mergeProps(model.classDefs[name.trim()] ?? "", m[2]);
+		}
+		if (RAW_KEYWORDS.test(t) || /^(style|class|linkStyle|direction)\b/.test(t)) {
 			if (t.startsWith("accDescr") && t.includes("{") && !t.includes("}")) inAccBlock = true;
 			lines.push({ kind: "raw", text });
 			continue;
 		}
 
 		// ノード定義・接続線
-		const lineIndent = /^\s*/.exec(text)?.[0] ?? "";
 		try {
 			const stmts = splitStatements(t).map((s) => parseStmt(s, ctx));
-			const parent = sgStack[sgStack.length - 1] ?? null;
-			if (parent) {
-				for (const st of stmts) {
-					const occs = st.type === "node" ? [st.occ] : st.occs;
-					for (const o of occs) {
-						// subgraph 内で最初に言及された subgraph に所属させる
-						if (!model.nodeParent[o.id]) model.nodeParent[o.id] = parent;
-					}
-				}
-			} else {
-				for (const st of stmts) {
-					const occs = st.type === "node" ? [st.occ] : st.occs;
-					for (const o of occs) if (!(o.id in model.nodeParent)) model.nodeParent[o.id] = null;
-				}
-			}
+			for (const st of stmts) for (const o of st.type === "node" ? [st.occ] : st.occs) mention(o.id);
 			lines.push({ kind: "stmts", text, indent: lineIndent, stmts });
-			if (sgStack.length === 0) {
+			if (topLevel) {
 				insertAfter = lines.length - 1;
 				if (indent === null) indent = lineIndent;
 			}
@@ -540,13 +616,42 @@ export function parseFlowchart(code: string): ParseResult {
 	}
 	if (sgStack.length > 0) issues.push("subgraph が end で閉じられていません");
 
+	// style だけで言及されたノードも Mermaid ではノードになる
+	const sgIds = new Set(model.subgraphs.map((s) => s.id));
+	for (const id of Object.keys(model.styles)) {
+		if (!ctx.nodes.has(id) && !sgIds.has(id)) {
+			ctx.nodes.set(id, { id, label: id, shape: "rect", markdown: false, classes: [] });
+			ctx.nodeOrder.push(id);
+		}
+	}
+	for (const id of ctx.nodeOrder) {
+		if (sgIds.has(id)) issues.push(`ノード "${id}" が subgraph ID と同じです（subgraph への接続は未対応）`);
+	}
+
 	model.nodes = ctx.nodeOrder.map((id) => ctx.nodes.get(id) as FlowNode);
 	model.edges = ctx.edges;
-	for (const n of model.nodes) if (!(n.id in model.nodeParent)) model.nodeParent[n.id] = null;
-	// 存在しないノードの座標は捨てる
+	for (const n of model.nodes) model.nodeParent[n.id] = owner.get(n.id) ?? null;
+	for (const c of classLines) {
+		for (const id of c.ids) {
+			const n = ctx.nodes.get(id);
+			if (n && !n.classes.includes(c.cls)) n.classes.push(c.cls);
+		}
+	}
+	for (const ls of linkStyles) {
+		if (/^interpolate\b/.test(ls.rest)) continue;
+		for (const idx of ls.indices) {
+			const e = model.edges[idx];
+			if (e) e.style = mergeProps(e.style, ls.rest);
+		}
+	}
+	// 存在しないノードの座標・表示設定は捨てる
 	const pos: Record<string, Point> = {};
 	for (const n of model.nodes) if (model.positions[n.id]) pos[n.id] = model.positions[n.id];
 	model.positions = pos;
+	const ids = new Set(model.nodes.map((n) => n.id));
+	for (const k of Object.keys(model.view.nodeView)) if (!ids.has(k)) delete model.view.nodeView[k];
+	model.view.collapsed = model.view.collapsed.filter((k) => ids.has(k));
+	for (const k of Object.keys(model.view.laneSize)) if (!sgIds.has(k)) delete model.view.laneSize[k];
 
 	return {
 		kind: "flowchart",
@@ -558,7 +663,7 @@ export function parseFlowchart(code: string): ParseResult {
 			indent: indent ?? "    ",
 			insertAfter,
 			metaExtra,
-			hasLinkStyle,
+			edgeOrder: model.edges.map((e) => e.key),
 		},
 		editable: issues.length === 0,
 		issues,
