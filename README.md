@@ -7,17 +7,26 @@ Obsidian 標準の Mermaid をベースに、**flowchart をマウス操作で�
 
 ## インストール
 
-### 手動インストール
-1. このリポジトリをクローンしてビルドします。
+> **注意**：リポジトリをそのままダウンロード・クローンしただけでは動きません。プラグイン本体の `main.js` はビルドで生成するファイルで、リポジトリには含まれていないためです（`main.js` がないと「プラグイン "flow-diagram" の読み込みに失敗しました」と表示されます）。
+
+### リリースからインストール（推奨）
+1. [Releases](https://github.com/cozy51/obsidian-flow-diagram/releases) の最新版から `main.js`・`manifest.json`・`styles.css` の 3 ファイルをダウンロードします。
+2. Vault の `.obsidian/plugins/flow-diagram/` フォルダ（なければ作成）に 3 ファイルを置きます。
+3. Obsidian を再起動（またはコミュニティプラグイン一覧を再読み込み）し、「設定 → コミュニティプラグイン」で **Flow Diagram** を有効化します。
+
+### BRAT
+[BRAT](https://github.com/TfTHacker/obsidian42-brat) で `cozy51/obsidian-flow-diagram` を追加すると、リリースから自動で取得・更新できます。
+
+### ソースからビルド
+1. Node.js 18 以上で、このリポジトリをクローンしてビルドします。
    ```bash
    npm install
    npm run build
    ```
-2. 生成された `main.js`・`styles.css`・`manifest.json` を、Vault の `.obsidian/plugins/flow-diagram/` にコピーします。
-3. Obsidian の「設定 → コミュニティプラグイン」で **Flow Diagram** を有効化します。
+2. 生成された `main.js`・`styles.css` と `manifest.json` を、Vault の `.obsidian/plugins/flow-diagram/` にコピーします。
 
-### BRAT
-[BRAT](https://github.com/TfTHacker/obsidian42-brat) で `cozy51/obsidian-flow-diagram` を追加しても利用できます（リリース作成後）。
+### リリースの作り方（開発者向け）
+`manifest.json`・`package.json`・`versions.json` のバージョンを更新して `main` に取り込み、同じバージョン名のタグ（例：`0.2.0`、先頭に `v` は付けない）を push します。GitHub Actions（`.github/workflows/release.yml`）がビルドしてリリースを作成します。Actions 画面から「Release」ワークフローを手動実行することもできます。
 
 ## 操作方法
 
