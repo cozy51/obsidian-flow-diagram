@@ -1,0 +1,48 @@
+name: Release
+
+# バージョンタグ（例: 0.2.0）を push すると、ビルドして
+# main.js・manifest.json・styles.css を添付した GitHub リリースを作成する。
+# Obsidian / BRAT はこのリリースからプラグインを取得する。
+on:
+  push:
+    tags:
+      - "*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "リリースするバージョン（manifest.json の version と同じ値。例: 0.2.0）"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - name: バージョンの確認
+        id: ver
+        run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          MANIFEST=$(node -p "require('./manifest.json').version")
+          if [ "$TAG" != "$MANIFEST" ]; then
+            echo "タグ ($TAG) と manifest.json の version ($MANIFEST) が一致しません" >&2
+            exit 1
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+      - name: リリースを作成
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ steps.ver.outputs.tag }}" main.js manifest.json styles.css \
+            --target "$GITHUB_SHA" \
+            --title "${{ steps.ver.outputs.tag }}" \
+            --notes "変更内容は CHANGELOG.md を参照してください。"
