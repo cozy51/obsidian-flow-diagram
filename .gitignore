@@ -1,8 +1,8 @@
 node_modules/
-main.js
-main.css
-styles.css
+/main.js
+/main.css
+/styles.css
 *.map
-data.json
+/data.json
 harness/dist/
 coverage/
