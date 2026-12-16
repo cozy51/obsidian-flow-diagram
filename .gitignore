@@ -1,0 +1,8 @@
+node_modules/
+main.js
+main.css
+styles.css
+*.map
+data.json
+harness/dist/
+coverage/
