@@ -15,7 +15,7 @@ import { structureSignature } from "../flowchart/ops";
 import { parseFlowchart, ParseResult } from "../flowchart/parser";
 import { serializeFlowchart } from "../flowchart/serializer";
 import { FlowModel } from "../flowchart/types";
-import { replaceMermaidBlock } from "./blockWriter";
+import { countIdenticalBlocks, replaceMermaidBlock } from "./blockWriter";
 import type FlowDiagramPlugin from "../main";
 
 type Mode = "standard" | "custom" | "gui";
@@ -39,6 +39,8 @@ export class MermaidBlockView extends MarkdownRenderChild {
 	private toolbarEl!: HTMLElement;
 	private fitSignal = 0;
 	private fullscreen = false;
+	/** GUI 編集開始時に、このブロックと同じ内容のブロックがノート内にいくつあったか（不明なら null） */
+	private identicalCount: number | null = null;
 
 	constructor(
 		private plugin: FlowDiagramPlugin,
@@ -194,7 +196,31 @@ export class MermaidBlockView extends MarkdownRenderChild {
 	private enterGui() {
 		if (!this.flow?.editable) return;
 		this.mode = "gui";
+		this.identicalCount = null;
+		void this.captureIdenticalCount();
 		this.render();
+	}
+
+	/** 保存先の取り違え防止のため、編集開始時点のノート内容で同一ブロック数を数えておく */
+	private async captureIdenticalCount() {
+		try {
+			const view = this.findMarkdownView();
+			let text: string | null = view ? view.editor.getValue() : null;
+			if (text === null) {
+				const file = this.plugin.app.vault.getAbstractFileByPath(this.ctx.sourcePath);
+				if (file instanceof TFile) text = await this.plugin.app.vault.cachedRead(file);
+			}
+			if (text !== null) this.identicalCount = countIdenticalBlocks(text, this.source);
+		} catch (e) {
+			console.error("[flow-diagram] failed to read note", e);
+		}
+	}
+
+	private findMarkdownView(): MarkdownView | undefined {
+		return this.plugin.app.workspace
+			.getLeavesOfType("markdown")
+			.map((l) => l.view)
+			.find((v): v is MarkdownView => v instanceof MarkdownView && v.file?.path === this.ctx.sourcePath);
 	}
 
 	private exitGui() {
@@ -275,7 +301,7 @@ export class MermaidBlockView extends MarkdownRenderChild {
 			.find((v): v is MarkdownView => v instanceof MarkdownView && v.file?.path === file.path);
 		if (view) {
 			const editor = view.editor;
-			const r = replaceMermaidBlock(editor.getValue(), hint, this.source, code);
+			const r = replaceMermaidBlock(editor.getValue(), hint, this.source, code, this.identicalCount);
 			if (!r.ok) return fail(r.reason);
 			const lines = code.replace(/\r\n/g, "\n").split("\n").map((l) => (l === "" ? r.block.prefix.trimEnd() : r.block.prefix + l));
 			editor.replaceRange(lines.join("\n") + "\n", { line: r.block.start + 1, ch: 0 }, { line: r.block.end, ch: 0 });
@@ -284,7 +310,7 @@ export class MermaidBlockView extends MarkdownRenderChild {
 
 		let failure: string | null = null;
 		await app.vault.process(file, (text) => {
-			const r = replaceMermaidBlock(text, hint, this.source, code);
+			const r = replaceMermaidBlock(text, hint, this.source, code, this.identicalCount);
 			if (!r.ok) {
 				failure = r.reason;
 				return text;

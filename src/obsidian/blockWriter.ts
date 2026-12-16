@@ -55,11 +55,24 @@ function normalize(code: string): string {
 	return code.replace(/\r\n/g, "\n").replace(/\s+$/, "");
 }
 
+/** 内容が originalCode と同じ mermaid ブロックの数 */
+export function countIdenticalBlocks(text: string, originalCode: string): number {
+	const want = normalize(originalCode);
+	return findMermaidBlocks(text).filter((b) => normalize(b.content) === want).length;
+}
+
+/**
+ * @param originalCount 編集開始時に、同じ内容のブロックがいくつあったか（不明なら null）。
+ *   行番号の位置で一致しない場合に別の位置のブロックを対象にしてよいのは、これが 1 のときだけ。
+ *   同一内容のブロックが複数あった場合、編集中のブロックが外部で変更されると
+ *   残りの同一ブロックを誤って上書きする恐れがあるため。
+ */
 export function replaceMermaidBlock(
 	text: string,
 	hintLineStart: number | null,
 	originalCode: string,
 	newCode: string,
+	originalCount: number | null = 1,
 ): ReplaceResult {
 	const blocks = findMermaidBlocks(text);
 	const want = normalize(originalCode);
@@ -68,9 +81,11 @@ export function replaceMermaidBlock(
 	if (hinted && normalize(hinted.content) === want) target = hinted;
 	else {
 		const matches = blocks.filter((b) => normalize(b.content) === want);
-		if (matches.length === 1) target = matches[0];
-		else if (matches.length > 1) return { ok: false, reason: "ambiguous" };
-		else return { ok: false, reason: hinted ? "conflict" : blocks.length ? "conflict" : "not-found" };
+		if (matches.length === 1 && originalCount === 1) target = matches[0];
+		else if (blocks.length === 0) return { ok: false, reason: "not-found" };
+		// 行番号の位置のブロックが別内容に変わっている＝外部編集の可能性が高い
+		else if (hinted || matches.length === 0) return { ok: false, reason: "conflict" };
+		else return { ok: false, reason: "ambiguous" };
 	}
 	const eol = text.includes("\r\n") ? "\r\n" : "\n";
 	const lines = text.split(/\r?\n/);

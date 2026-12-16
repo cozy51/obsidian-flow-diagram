@@ -74,3 +74,22 @@ describe("mermaid ブロックの置換", () => {
 		expect(r.ok && r.text).toBe(crlf.replace("A --> B", "A --> C"));
 	});
 });
+
+describe("同一内容のブロックがある場合の外部編集", () => {
+	const two = "```mermaid\nflowchart LR\n    A --> B\n```\n\n```mermaid\nflowchart LR\n    A --> B\n```";
+	it("編集中のブロックが外部で変更されたら、もう一方の同一ブロックを上書きしない", () => {
+		const changed = two.replace("A --> B", "A --> X"); // 1つ目だけ外部で変更
+		const r = replaceMermaidBlock(changed, 0, "flowchart LR\n    A --> B", "flowchart LR\n    A --> C", 2);
+		expect(r).toEqual({ ok: false, reason: "conflict" });
+	});
+	it("編集開始時に同一ブロックが1つだけなら、行がずれても置換できる", () => {
+		const one = "追加行\n```mermaid\nflowchart LR\n    A --> B\n```";
+		const r = replaceMermaidBlock(one, 0, "flowchart LR\n    A --> B", "flowchart LR\n    A --> C", 1);
+		expect(r.ok && r.text).toBe(one.replace("A --> B", "A --> C"));
+	});
+	it("編集開始時の同一ブロック数が不明なら、行番号が一致しない限り置換しない", () => {
+		const one = "追加行\n```mermaid\nflowchart LR\n    A --> B\n```";
+		const r = replaceMermaidBlock(one, 0, "flowchart LR\n    A --> B", "flowchart LR\n    A --> C", null);
+		expect(r.ok).toBe(false);
+	});
+});
