@@ -1,0 +1,550 @@
+/* ===== Flow Diagram ===== */
+
+.fd-block {
+	position: relative;
+}
+
+/* ブロック右上の操作ボタン（ホバー時のみ表示） */
+.fd-block-toolbar {
+	position: absolute;
+	top: 4px;
+	right: 4px;
+	z-index: 5;
+	display: flex;
+	gap: 2px;
+	padding: 2px;
+	border-radius: var(--radius-s);
+	background: var(--background-primary);
+	border: 1px solid var(--background-modifier-border);
+	opacity: 0;
+	transition: opacity 120ms ease-in-out;
+}
+.fd-block:hover .fd-block-toolbar,
+.fd-block:focus-within .fd-block-toolbar,
+.fd-block.fd-fullscreen .fd-block-toolbar {
+	opacity: 1;
+}
+.fd-block-toolbar:empty {
+	display: none;
+}
+.fd-block-btn {
+	padding: 2px 4px;
+	height: auto;
+	background: transparent;
+	box-shadow: none;
+}
+.fd-block-btn.is-active {
+	color: var(--interactive-accent);
+}
+.fd-block-btn.is-disabled {
+	opacity: 0.35;
+	cursor: not-allowed;
+}
+
+.fd-standard {
+	text-align: center;
+}
+.fd-error {
+	color: var(--text-error);
+	text-align: left;
+}
+
+/* ===== React Flow エディタ ===== */
+.fd-editor {
+	--fd-edge-color: var(--text-muted);
+	--xy-edge-stroke: var(--text-muted);
+	--xy-edge-stroke-selected: var(--interactive-accent);
+	--xy-handle-background-color: var(--interactive-accent);
+	--xy-handle-border-color: var(--background-primary);
+	--xy-background-color: transparent;
+	--xy-background-pattern-dots-color: var(--background-modifier-border);
+	--xy-selection-background-color: rgba(var(--interactive-accent-rgb, 100, 100, 255), 0.08);
+	--xy-selection-border: 1px dotted var(--interactive-accent);
+	display: flex;
+	flex-direction: column;
+	height: var(--fd-editor-height, 440px);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-m);
+	background: var(--background-primary);
+	outline: none;
+	overflow: hidden;
+	resize: vertical;
+}
+.fd-editor.is-readonly {
+	height: calc(var(--fd-editor-height, 440px) * 0.85);
+	border-color: transparent;
+}
+.fd-editor.is-editing:focus-within {
+	border-color: var(--interactive-accent);
+}
+.fd-canvas {
+	flex: 1;
+	min-height: 0;
+	position: relative;
+}
+.fd-editor .react-flow {
+	background: transparent;
+}
+
+/* ツールバー */
+.fd-toolbar {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 2px;
+	padding: 4px 6px;
+	border-bottom: 1px solid var(--background-modifier-border);
+	background: var(--background-secondary);
+	font-size: var(--font-ui-small);
+}
+.fd-tool {
+	height: 26px;
+	padding: 0 8px;
+	font-size: var(--font-ui-small);
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+}
+.fd-tool-icon {
+	display: inline-flex;
+}
+.fd-tool-icon svg {
+	width: 16px;
+	height: 16px;
+}
+.fd-sep {
+	width: 1px;
+	height: 18px;
+	margin: 0 4px;
+	background: var(--background-modifier-border);
+}
+.fd-select {
+	height: 26px;
+	font-size: var(--font-ui-small);
+	padding-top: 0;
+	padding-bottom: 0;
+	max-width: 110px;
+}
+.fd-tool.is-active {
+	color: var(--interactive-accent);
+	background: var(--background-modifier-hover);
+}
+.fd-search {
+	height: 26px;
+	width: 120px;
+	font-size: var(--font-ui-small);
+}
+.fd-status {
+	margin: 0 4px;
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+}
+
+/* 未保存表示は右端 */
+.fd-dirty {
+	margin-left: auto;
+}
+
+/* ノード */
+.fd-node {
+	position: relative;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	color: var(--text-normal);
+	font-size: 13px;
+	line-height: 20px;
+}
+.fd-node-shape {
+	position: absolute;
+	inset: 0;
+	overflow: visible;
+}
+.fd-node-shape path {
+	fill: var(--background-secondary);
+	stroke: var(--text-faint);
+	stroke-width: 1.5;
+}
+.fd-node.is-selected .fd-node-shape path {
+	stroke: var(--interactive-accent);
+	stroke-width: 2.5;
+}
+.fd-node-label {
+	position: relative;
+	padding: 0 12px;
+	white-space: pre;
+	text-align: center;
+	pointer-events: none;
+}
+.fd-node-input {
+	position: relative;
+	z-index: 2;
+	width: calc(100% - 8px);
+	height: calc(100% - 8px);
+	min-height: 28px;
+	resize: none;
+	text-align: center;
+	font-size: 13px;
+	line-height: 18px;
+	padding: 4px;
+	border: 1px solid var(--interactive-accent);
+	background: var(--background-primary);
+}
+.is-readonly .react-flow__handle {
+	visibility: hidden;
+}
+.fd-editor .react-flow__handle {
+	width: 8px;
+	height: 8px;
+	opacity: 0;
+	transition: opacity 100ms;
+}
+.fd-editor.is-editing .react-flow__node:hover .react-flow__handle,
+.fd-editor.is-editing .react-flow__node.selected .react-flow__handle,
+.fd-editor.is-editing .react-flow__handle.connectingfrom,
+.fd-editor.is-editing .react-flow__handle.connectingto {
+	opacity: 1;
+}
+
+/* ＋ボタン */
+.fd-plus {
+	position: absolute;
+	z-index: 3;
+	width: 20px;
+	height: 20px;
+	padding: 0;
+	border-radius: 50%;
+	font-size: 14px;
+	line-height: 18px;
+	color: var(--text-on-accent);
+	background: var(--interactive-accent);
+	box-shadow: var(--shadow-s);
+	cursor: pointer;
+}
+.fd-plus:hover {
+	background: var(--interactive-accent-hover);
+}
+.fd-plus-right {
+	right: -40px;
+	top: calc(50% - 10px);
+}
+.fd-plus-left {
+	left: -40px;
+	top: calc(50% - 10px);
+}
+.fd-plus-top {
+	top: -32px;
+	left: calc(50% - 10px);
+}
+.fd-plus-bottom {
+	bottom: -32px;
+	left: calc(50% - 10px);
+}
+
+/* 接続線ラベル */
+.fd-edge-label-wrap {
+	position: absolute;
+	pointer-events: all;
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	font-size: 12px;
+}
+.fd-edge-label {
+	padding: 0 4px;
+	border-radius: var(--radius-s);
+	background: var(--background-primary);
+	color: var(--text-muted);
+	white-space: pre;
+}
+.fd-edge-label-wrap.is-selected .fd-edge-label {
+	color: var(--interactive-accent);
+}
+.fd-edge-input {
+	width: 120px;
+	height: 24px;
+	font-size: 12px;
+}
+.fd-edge-tools {
+	display: inline-flex;
+	gap: 2px;
+}
+.fd-edge-tools button {
+	width: 20px;
+	height: 20px;
+	padding: 0;
+	font-size: 12px;
+	border-radius: 50%;
+}
+
+/* グループ（subgraph） */
+.fd-group {
+	border: 1px dashed var(--background-modifier-border-hover, var(--text-faint));
+	border-radius: var(--radius-m);
+	background: var(--background-primary-alt);
+}
+.fd-group.is-selected {
+	border: 2px solid var(--interactive-accent);
+}
+.fd-group-title {
+	padding: 4px 8px;
+	font-size: 12px;
+	color: var(--text-muted);
+}
+.is-readonly .react-flow__node-groupbox,
+.is-readonly .react-flow__node-lane {
+	pointer-events: none !important;
+}
+
+/* スイムレーン */
+.fd-lane {
+	position: relative;
+	border: 1px solid var(--background-modifier-border);
+	background: var(--background-primary-alt);
+	box-sizing: border-box;
+}
+.fd-lane.is-selected {
+	border: 2px solid var(--interactive-accent);
+}
+.fd-lane-title {
+	position: absolute;
+	font-size: 12px;
+	font-weight: 600;
+	color: var(--text-muted);
+	background: var(--background-secondary);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	overflow: hidden;
+}
+.fd-lane.is-horizontal .fd-lane-title {
+	left: 0;
+	top: 0;
+	bottom: 0;
+	width: 28px;
+	writing-mode: vertical-rl;
+	border-right: 1px solid var(--background-modifier-border);
+}
+.fd-lane.is-vertical .fd-lane-title {
+	left: 0;
+	right: 0;
+	top: 0;
+	height: 26px;
+	border-bottom: 1px solid var(--background-modifier-border);
+}
+
+/* 階層番号・折りたたみ・検索・リンク・画像 */
+.fd-node-number {
+	position: absolute;
+	top: -9px;
+	left: -6px;
+	z-index: 2;
+	padding: 0 5px;
+	border-radius: 8px;
+	font-size: 10px;
+	line-height: 16px;
+	color: var(--text-on-accent);
+	background: var(--interactive-accent);
+}
+.fd-collapse {
+	position: absolute;
+	right: -9px;
+	bottom: -9px;
+	z-index: 2;
+	min-width: 18px;
+	height: 18px;
+	padding: 0 4px;
+	border-radius: 9px;
+	font-size: 11px;
+	line-height: 16px;
+	opacity: 0;
+	cursor: pointer;
+}
+.fd-node:hover .fd-collapse,
+.fd-collapse.is-collapsed {
+	opacity: 1;
+}
+.fd-collapse.is-collapsed {
+	color: var(--text-on-accent);
+	background: var(--interactive-accent);
+}
+.fd-node.is-match .fd-node-shape path {
+	stroke: var(--text-accent) !important;
+	stroke-width: 3 !important;
+	filter: drop-shadow(0 0 4px var(--interactive-accent));
+}
+.fd-link {
+	color: var(--link-color, var(--text-accent));
+	text-decoration: underline;
+	cursor: pointer;
+	pointer-events: all;
+}
+.fd-node-label .fd-link {
+	pointer-events: all;
+}
+.fd-node-image {
+	display: block;
+	max-width: 130px;
+	max-height: 90px;
+	margin: 2px auto;
+	pointer-events: none;
+}
+.fd-node.is-gate .fd-node-label {
+	align-self: flex-end;
+	padding-bottom: 4px;
+	font-size: 11px;
+	font-weight: 600;
+}
+
+/* 凡例 */
+.fd-legend {
+	position: absolute;
+	left: 8px;
+	bottom: 8px;
+	z-index: 4;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	padding: 3px 8px;
+	font-size: 11px;
+	color: var(--text-muted);
+	background: var(--background-primary);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-s);
+	pointer-events: none;
+}
+.fd-legend-item {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+}
+.fd-legend-swatch {
+	width: 10px;
+	height: 10px;
+	border: 1px solid var(--text-faint);
+	border-radius: 2px;
+}
+
+/* プロパティパネル */
+.fd-panel {
+	position: absolute;
+	top: 8px;
+	right: 8px;
+	bottom: 8px;
+	z-index: 5;
+	width: 250px;
+	overflow-y: auto;
+	padding: 0 8px 8px;
+	font-size: var(--font-ui-small);
+	background: var(--background-primary);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-m);
+	box-shadow: var(--shadow-s);
+}
+.fd-panel-header {
+	position: sticky;
+	top: 0;
+	z-index: 1;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding: 6px 0;
+	font-weight: 600;
+	background: var(--background-primary);
+}
+.fd-section {
+	padding: 6px 0;
+	border-top: 1px solid var(--background-modifier-border);
+}
+.fd-section-title {
+	margin-bottom: 4px;
+	font-weight: 600;
+	color: var(--text-muted);
+}
+.fd-field {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	margin: 4px 0;
+}
+.fd-field-label {
+	flex: 0 0 72px;
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+}
+.fd-field-body {
+	flex: 1;
+	min-width: 0;
+	display: flex;
+	align-items: center;
+	gap: 4px;
+}
+.fd-field-body select,
+.fd-field-body .fd-text,
+.fd-field-body .fd-num {
+	width: 100%;
+	font-size: var(--font-ui-small);
+}
+.fd-field-body select {
+	height: 26px;
+	padding-top: 0;
+	padding-bottom: 0;
+}
+.fd-colors {
+	flex-wrap: wrap;
+	gap: 3px;
+}
+.fd-swatch {
+	width: 16px;
+	height: 16px;
+	padding: 0;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 3px;
+	box-shadow: none;
+}
+.fd-swatch.is-active {
+	outline: 2px solid var(--interactive-accent);
+}
+.fd-color-input {
+	width: 22px;
+	height: 18px;
+	padding: 0;
+	border: none;
+	background: none;
+}
+.fd-mini {
+	height: 20px;
+	min-width: 20px;
+	padding: 0 5px;
+	font-size: 12px;
+}
+.fd-row {
+	display: inline-flex;
+	gap: 4px;
+}
+.fd-wide {
+	width: 100%;
+	margin-top: 6px;
+	font-size: var(--font-ui-small);
+}
+
+/* 全画面表示 */
+.fd-block.fd-fullscreen {
+	position: fixed;
+	inset: 0;
+	z-index: var(--layer-modal);
+	padding: 32px 12px 12px;
+	background: var(--background-primary);
+	overflow: auto;
+}
+.fd-block.fd-fullscreen .fd-editor {
+	height: 100%;
+	resize: none;
+}
+.fd-block.fd-fullscreen .fd-block-body {
+	height: 100%;
+}
+
+.fd-suggest-desc {
+	color: var(--text-muted);
+}
