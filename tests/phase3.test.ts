@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import mermaid from "mermaid";
 import { BUILTIN_TEMPLATES, firstMermaidBlock } from "../src/templates";
 import { hiddenNodes, hierarchyNumbers, needsCustomView, nodeProps, parseLabel, displayText } from "../src/editor/display";
-import { autoLayout, laneDropTarget, laneLayout, laneOf, nodeSize, snapToLane } from "../src/editor/layout";
+import { autoLayout, avoidLaneCuts, laneCuts, laneDropTarget, laneLayout, laneOf, nodeSize, snapToLane } from "../src/editor/layout";
 import * as ops from "../src/flowchart/ops";
 import { serializeFlowchart } from "../src/flowchart/serializer";
 import { edit, parseOk } from "./helpers";
@@ -158,6 +158,24 @@ describe("スイムレーン", () => {
 		expect(laneLayout(re, autoLayout(re, new Set(), false), ids).bands.map((b) => b.title)).toEqual(["設計", "製造", "営業"]);
 		expect(laneOf(re, "A")).toBe("L1");
 		await expect(mermaid.parse(out)).resolves.toBeTruthy();
+	});
+	it("直角の接続線の折れ位置が区切り線に重なる場合は、移動先のレーン側へずらす", () => {
+		const m = parseOk(LANES).model;
+		const ids = m.nodes.map((n) => n.id);
+		const { positions, bands } = laneLayout(m, autoLayout(m, new Set(), false), ids);
+		const cuts = laneCuts(m, bands);
+		expect(cuts).toEqual([bands[0].x, bands[1].x, bands[2].x, bands[2].x + bands[2].w]);
+		// B（営業の中央）→ C（設計の中央）の中間点はちょうど区切り線になる
+		const cx = (b: string) => positions[b].x + nodeSize(m.nodes.find((n) => n.id === b)!).w / 2;
+		const mid = (cx("B") + cx("C")) / 2;
+		expect(Math.abs(mid - bands[1].x)).toBeLessThan(14);
+		const v = avoidLaneCuts(mid, cuts, cx("C"));
+		expect(v).toBeGreaterThan(bands[1].x + 14);
+		expect(v).toBeLessThan(cx("C"));
+		// 左向きなら左のレーン側へ
+		expect(avoidLaneCuts(bands[1].x, cuts, cx("B"))).toBeLessThan(bands[1].x - 14);
+		// 区切り線から離れていれば変えない
+		expect(avoidLaneCuts(cx("C"), cuts, cx("C"))).toBe(cx("C"));
 	});
 	it("レーンの向きに合わせて処理の向きを切り替える", () => {
 		const m = parseOk(LANES).model;

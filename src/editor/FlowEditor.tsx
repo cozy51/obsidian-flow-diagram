@@ -24,7 +24,7 @@ import { THEME_LABELS } from "./themes";
 import { EditorContext, EditorContextValue } from "./context";
 import { edgeLook, hiddenNodes, hierarchyNumbers, lookOf, nodeProps } from "./display";
 import { EdgeView, FlowRFEdge } from "./EdgeView";
-import { autoLayout, Box, DEFAULT_FONT, laneDropTarget, laneLayout, LaneBand, laneOf, sizeOf, snapToLane, subgraphBoxes } from "./layout";
+import { autoLayout, Box, DEFAULT_FONT, laneCuts, laneDropTarget, laneLayout, LaneBand, laneOf, sizeOf, snapToLane, subgraphBoxes } from "./layout";
 import { FlowRFNode, NodeView } from "./NodeView";
 import { PropertiesPanel, Selection } from "./PropertiesPanel";
 
@@ -314,6 +314,8 @@ function Inner(props: FlowEditorProps) {
 			}
 			return out;
 		});
+		const cuts = lanesOn ? laneCuts(model, info.bands) : undefined;
+		const laneAxis: "x" | "y" = model.view.lanes === "vertical" ? "x" : "y";
 		setEdges((prev) => {
 			const selected = new Set(prev.filter((e) => e.selected).map((e) => e.id));
 			return model.edges
@@ -324,7 +326,7 @@ function Inner(props: FlowEditorProps) {
 						source: e.from,
 						target: e.to,
 						type: "flow",
-						data: { label: e.label, line: e.line, routing: model.view.edgeRouting },
+						data: { label: e.label, line: e.line, routing: model.view.edgeRouting, laneCuts: cuts, laneAxis },
 						selected: selected.has(e.key),
 						...edgeVisual(e),
 					}),
