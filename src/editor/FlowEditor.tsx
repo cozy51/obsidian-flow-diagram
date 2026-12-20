@@ -23,7 +23,7 @@ import { Direction, EdgeRouting, FlowEdge, FlowModel, LaneMode, Point } from "..
 import { EditorContext, EditorContextValue } from "./context";
 import { edgeLook, hiddenNodes, hierarchyNumbers, lookOf, nodeProps } from "./display";
 import { EdgeView, FlowRFEdge } from "./EdgeView";
-import { autoLayout, Box, DEFAULT_FONT, laneLayout, LaneBand, laneOf, sizeOf, snapToLane, subgraphBoxes } from "./layout";
+import { autoLayout, Box, DEFAULT_FONT, laneDropTarget, laneLayout, LaneBand, laneOf, sizeOf, snapToLane, subgraphBoxes } from "./layout";
 import { FlowRFNode, NodeView } from "./NodeView";
 import { PropertiesPanel, Selection } from "./PropertiesPanel";
 
@@ -49,10 +49,11 @@ export interface FlowEditorProps {
 	newNodeLabel?: string;
 }
 
-const nodeTypes = { flow: NodeView, groupbox: GroupBox, lane: LaneView };
+const nodeTypes = { flow: NodeView, groupbox: GroupBox, lane: LaneView, laneinsert: LaneInsert };
 const edgeTypes = { flow: EdgeView };
 const GROUP_PREFIX = "__sg__";
 const LANE_PREFIX = "__lane__";
+const LANE_INSERT_ID = "__laneinsert__";
 
 /**
  * React Flow のインスタンス ID。既定値は全インスタンスで共通のため、
@@ -65,7 +66,18 @@ const FLOW_ID_BASE = Math.random().toString(36).slice(2, 8);
 /** エディタ間で共有するクリップボード（同じノート内の別の図にも貼り付けられる） */
 let clipboard: Clipboard | null = null;
 
-type BoxData = { title: string; w: number; h: number; fill?: string; stroke?: string; horizontal?: boolean; alt?: boolean; drop?: boolean };
+type BoxData = {
+	title: string;
+	w: number;
+	h: number;
+	fill?: string;
+	stroke?: string;
+	horizontal?: boolean;
+	alt?: boolean;
+	drop?: boolean;
+	movable?: boolean;
+	dragging?: boolean;
+};
 type GroupBoxNode = Node<BoxData, "groupbox">;
 
 function GroupBox({ data, selected }: { data: BoxData; selected?: boolean }) {
@@ -79,13 +91,20 @@ function GroupBox({ data, selected }: { data: BoxData; selected?: boolean }) {
 function LaneView({ data, selected }: { data: BoxData; selected?: boolean }) {
 	return (
 		<div
-			className={`fd-lane${data.horizontal ? " is-horizontal" : " is-vertical"}${data.alt ? " is-alt" : ""}${data.drop ? " is-drop-target" : ""}${selected ? " is-selected" : ""}`}
+			className={`fd-lane${data.horizontal ? " is-horizontal" : " is-vertical"}${data.alt ? " is-alt" : ""}${data.drop ? " is-drop-target" : ""}${data.dragging ? " is-dragging" : ""}${selected ? " is-selected" : ""}`}
 			style={{ width: data.w, height: data.h, background: data.fill, borderColor: data.stroke }}
 		>
-			<div className="fd-lane-title">{data.title}</div>
+			<div className={`fd-lane-title${data.movable ? " is-movable" : ""}`} title={data.movable ? "ドラッグでレーンの順序を変更" : undefined}>
+				{data.title}
+			</div>
 			{data.drop ? <div className="fd-lane-drop-hint">ここへ移動</div> : null}
 		</div>
 	);
+}
+
+/** レーンの並べ替え中に挿入位置を示す線 */
+function LaneInsert({ data }: { data: { w: number; h: number } }) {
+	return <div className="fd-lane-insert" style={{ width: data.w, height: data.h }} />;
 }
 
 interface History {
@@ -169,6 +188,10 @@ function Inner(props: FlowEditorProps) {
 	nodesRef.current = nodes;
 	const wrapRef = useRef<HTMLDivElement>(null);
 	const groupDrag = useRef<{ id: string; start: Point; members: Map<string, Point> } | null>(null);
+	/** レーンの並べ替え（ドラッグ中のレーンと、一緒に動かすノード） */
+	const laneDrag = useRef<{ id: string; lane: string; start: Point; members: Map<string, Point> } | null>(null);
+	/** ドラッグを取り消して表示を元に戻すためのカウンター */
+	const [resetTick, setResetTick] = useState(0);
 
 	const commit = useCallback((next: FlowModel) => {
 		setHist((h) => (next === h.present ? h : { past: [...h.past, h.present].slice(-200), present: next, future: [] }));
@@ -227,9 +250,11 @@ function Inner(props: FlowEditorProps) {
 					id,
 					type: "lane",
 					position: { x: b.x, y: b.y },
-					data: { title: b.title, w: b.w, h: b.h, fill, stroke, horizontal: model.view.lanes !== "vertical", alt: i % 2 === 1 },
+					data: { title: b.title, w: b.w, h: b.h, fill, stroke, horizontal: model.view.lanes !== "vertical", alt: i % 2 === 1, movable: !readOnly && !!b.id },
 					selectable: !readOnly && !!b.id,
-					draggable: false,
+					// 部門名の部分をドラッグしてレーンの順序を変える
+					draggable: !readOnly && !!b.id,
+					dragHandle: ".fd-lane-title",
 					connectable: false,
 					focusable: false,
 					zIndex: -2,
@@ -302,7 +327,7 @@ function Inner(props: FlowEditorProps) {
 					}),
 				);
 		});
-	}, [model, info, matchSet, readOnly]);
+	}, [model, info, matchSet, readOnly, resetTick]);
 
 	// 初回・外部要求時の全体表示
 	useEffect(() => {
@@ -311,8 +336,17 @@ function Inner(props: FlowEditorProps) {
 	}, [props.fitSignal]);
 
 	const onNodesChange = useCallback((changes: NodeChange[]) => {
-		setNodes((ns) => applyNodeChanges(changes.filter((c) => c.type !== "remove"), ns));
-	}, []);
+		const ld = laneDrag.current;
+		const list = changes
+			.filter((c) => c.type !== "remove")
+			.map((c) => {
+				// レーンはレーンの並ぶ方向にだけ動かす
+				if (!ld || c.type !== "position" || c.id !== ld.id || !c.position) return c;
+				const horizontal = model.view.lanes !== "vertical";
+				return { ...c, position: horizontal ? { x: ld.start.x, y: c.position.y } : { x: c.position.x, y: ld.start.y } };
+			});
+		setNodes((ns) => applyNodeChanges(list, ns));
+	}, [model]);
 	const onEdgesChange = useCallback((changes: EdgeChange[]) => {
 		setEdges((es) => applyEdgeChanges(changes.filter((c) => c.type !== "remove"), es));
 	}, []);
@@ -348,6 +382,14 @@ function Inner(props: FlowEditorProps) {
 
 	const onNodeDragStart = useCallback(
 		(_: unknown, node: Node) => {
+			if (node.type === "lane") {
+				const lane = node.id.slice(LANE_PREFIX.length);
+				const members = new Map<string, Point>();
+				for (const n of nodesRef.current) if (n.type === "flow" && laneOf(model, n.id) === lane) members.set(n.id, { ...n.position });
+				laneDrag.current = { id: node.id, lane, start: { ...node.position }, members };
+				setNodes((ns) => ns.map((n) => (n.id === node.id ? { ...n, zIndex: -1, data: { ...n.data, dragging: true } } : n)));
+				return;
+			}
 			if (node.type !== "groupbox") return;
 			const gid = node.id.slice(GROUP_PREFIX.length);
 			const members = new Map<string, Point>();
@@ -368,6 +410,38 @@ function Inner(props: FlowEditorProps) {
 	};
 
 	const onNodeDrag = useCallback((_: unknown, node: Node) => {
+		const ld = laneDrag.current;
+		if (ld && node.id === ld.id) {
+			const horizontal = model.view.lanes !== "vertical";
+			const d = horizontal ? node.position.y - ld.start.y : node.position.x - ld.start.x;
+			const band = info.bands.find((b) => b.id === ld.lane);
+			const t = band ? laneDropTarget(model, info.bands, ld.lane, horizontal ? band.y + band.h / 2 + d : band.x + band.w / 2 + d) : null;
+			const first = info.bands[0];
+			const insert: Node | null =
+				t && first
+					? {
+							id: LANE_INSERT_ID,
+							type: "laneinsert",
+							position: horizontal ? { x: first.x, y: t.at - 2 } : { x: t.at - 2, y: first.y },
+							data: horizontal ? { w: first.w, h: 4 } : { w: 4, h: first.h },
+							selectable: false,
+							draggable: false,
+							connectable: false,
+							focusable: false,
+							zIndex: 5,
+						}
+					: null;
+			setNodes((ns) => {
+				const moved = ns
+					.filter((n) => n.id !== LANE_INSERT_ID)
+					.map((n) => {
+						const p = ld.members.get(n.id);
+						return p ? { ...n, position: horizontal ? { x: p.x, y: p.y + d } : { x: p.x + d, y: p.y } } : n;
+					});
+				return insert ? [...moved, insert] : moved;
+			});
+			return;
+		}
 		if (lanesOn && node.type === "flow" && !readOnly) {
 			const n = model.nodes.find((x) => x.id === node.id);
 			if (n) {
@@ -409,6 +483,22 @@ function Inner(props: FlowEditorProps) {
 
 	const onNodeDragStop = useCallback(
 		(_: unknown, node: Node, dragged: Node[]) => {
+			const ld = laneDrag.current;
+			if (ld) {
+				laneDrag.current = null;
+				const horizontal = model.view.lanes !== "vertical";
+				const band = info.bands.find((b) => b.id === ld.lane);
+				let next = model;
+				if (band) {
+					const d = horizontal ? node.position.y - ld.start.y : node.position.x - ld.start.x;
+					const t = laneDropTarget(model, info.bands, ld.lane, horizontal ? band.y + band.h / 2 + d : band.x + band.w / 2 + d);
+					// レーン＝最上位のグループ。並びが変わらなければ同じモデルが返る
+					next = ops.moveGroupTo(model, ld.lane, t.index);
+				}
+				if (next === model) setResetTick((x) => x + 1);
+				else commit(next);
+				return;
+			}
 			const wasGroup = groupDrag.current;
 			groupDrag.current = null;
 			showDropLane(undefined);
@@ -814,6 +904,8 @@ function Inner(props: FlowEditorProps) {
 						minZoom={0.1}
 						maxZoom={3}
 						proOptions={{ hideAttribution: true }}
+						// 選択したレーン・グループ枠が前面に出てノードや接続線を隠さないようにする
+						elevateNodesOnSelect={false}
 						fitView
 					>
 						{readOnly ? null : <Background gap={20} size={1} />}

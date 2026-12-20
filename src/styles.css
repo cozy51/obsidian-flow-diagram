@@ -327,6 +327,28 @@
 .fd-lane.is-selected {
 	border: 2px solid var(--interactive-accent);
 }
+/* レーンの並べ替え：部門名をドラッグする */
+.react-flow__node-lane.draggable {
+	cursor: default;
+}
+.fd-lane-title.is-movable {
+	cursor: grab;
+}
+.fd-lane-title.is-movable:hover {
+	color: var(--interactive-accent);
+}
+.fd-lane.is-dragging {
+	opacity: 0.85;
+	box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+}
+.fd-lane.is-dragging .fd-lane-title {
+	cursor: grabbing;
+}
+.fd-lane-insert {
+	background: var(--interactive-accent);
+	border-radius: 2px;
+	pointer-events: none;
+}
 /* ドラッグ中の移動先レーン */
 .fd-lane.is-drop-target {
 	border: 2px dashed var(--interactive-accent);

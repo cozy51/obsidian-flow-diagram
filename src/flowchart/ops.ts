@@ -318,6 +318,23 @@ export function reorderGroup(m: FlowModel, id: string, delta: number): FlowModel
 	return r;
 }
 
+/** 同じ親を持つグループの中で、index 番目（自身を除いた並びでの位置）へ移動する */
+export function moveGroupTo(m: FlowModel, id: string, index: number): FlowModel {
+	const sg = m.subgraphs.find((s) => s.id === id);
+	if (!sg) return m;
+	const slots: number[] = [];
+	m.subgraphs.forEach((s, i) => s.parent === sg.parent && slots.push(i));
+	const order = slots.map((i) => m.subgraphs[i].id).filter((x) => x !== id);
+	order.splice(Math.max(0, Math.min(index, order.length)), 0, id);
+	if (order.every((x, k) => m.subgraphs[slots[k]].id === x)) return m;
+	const r = cloneModel(m);
+	const byId = new Map(r.subgraphs.map((s) => [s.id, s]));
+	const next = [...r.subgraphs];
+	slots.forEach((slot, k) => (next[slot] = byId.get(order[k]) as typeof next[number]));
+	r.subgraphs = next;
+	return r;
+}
+
 // ===== 複製・コピー・貼り付け =====
 
 export interface Clipboard {

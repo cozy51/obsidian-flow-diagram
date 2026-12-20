@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import mermaid from "mermaid";
 import { BUILTIN_TEMPLATES, firstMermaidBlock } from "../src/templates";
 import { hiddenNodes, hierarchyNumbers, needsCustomView, nodeProps, parseLabel, displayText } from "../src/editor/display";
-import { autoLayout, laneLayout, laneOf, nodeSize, snapToLane } from "../src/editor/layout";
+import { autoLayout, laneDropTarget, laneLayout, laneOf, nodeSize, snapToLane } from "../src/editor/layout";
 import * as ops from "../src/flowchart/ops";
 import { serializeFlowchart } from "../src/flowchart/serializer";
 import { edit, parseOk } from "./helpers";
@@ -137,6 +137,27 @@ describe("スイムレーン", () => {
 		for (let i = 1; i < r.bands.length; i++) expect(r.bands[i].x).toBe(r.bands[i - 1].x + r.bands[i - 1].w);
 		expect(r.positions.B.x).toBeGreaterThanOrEqual(r.bands[1].x);
 		expect(r.positions.B.x + b.w).toBeLessThanOrEqual(r.bands[1].x + r.bands[1].w);
+	});
+	it("レーンをドラッグした位置から移動先を決め、並べ替えて保存できる", async () => {
+		const m = parseOk(LANES).model;
+		const ids = m.nodes.map((n) => n.id);
+		const { bands } = laneLayout(m, autoLayout(m, new Set(), false), ids);
+		const [b1, , b3] = bands;
+		// 営業レーンを製造レーンの中央より右へ → 末尾
+		const t = laneDropTarget(m, bands, "L1", b3.x + b3.w * 0.8);
+		expect(t).toEqual({ index: 2, at: b3.x + b3.w });
+		// 元の位置付近 → 先頭のまま（並びは変わらない）
+		expect(laneDropTarget(m, bands, "L1", b1.x + b1.w / 2).index).toBe(0);
+		expect(ops.moveGroupTo(m, "L1", 0)).toBe(m);
+		// 製造レーンを先頭へ
+		expect(laneDropTarget(m, bands, "L3", b1.x + 5).index).toBe(0);
+		const out = edit(LANES, (x) => ops.moveGroupTo(x, "L1", t.index));
+		expect(out.indexOf('subgraph L2')).toBeLessThan(out.indexOf('subgraph L3'));
+		expect(out.indexOf('subgraph L3')).toBeLessThan(out.indexOf('subgraph L1'));
+		const re = parseOk(out).model;
+		expect(laneLayout(re, autoLayout(re, new Set(), false), ids).bands.map((b) => b.title)).toEqual(["設計", "製造", "営業"]);
+		expect(laneOf(re, "A")).toBe("L1");
+		await expect(mermaid.parse(out)).resolves.toBeTruthy();
 	});
 	it("レーンの向きに合わせて処理の向きを切り替える", () => {
 		const m = parseOk(LANES).model;
