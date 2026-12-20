@@ -2,7 +2,7 @@ import { MarkdownView, TFile } from "obsidian";
 import type { EditorView } from "@codemirror/view";
 import { parseFlowchart } from "../flowchart/parser";
 import type FlowDiagramPlugin from "../main";
-import { findMermaidBlocks } from "./blockWriter";
+import { findMermaidBlocks, normalizeCode as normalize } from "./blockWriter";
 import { BlockHost, MermaidBlockView } from "./MermaidBlockView";
 import type { PeleApi, PeleMounted, PeleMountOptions } from "./pele";
 
@@ -20,11 +20,14 @@ function embedOf(el: HTMLElement): HTMLElement | null {
 	return el.closest<HTMLElement>(".internal-embed, .markdown-embed, .hover-popover");
 }
 
-function normalize(s: string): string {
-	return s.replace(/\r\n/g, "\n").replace(/\s+$/, "");
-}
-
-function peleHost(plugin: FlowDiagramPlugin, el: HTMLElement, original: PeleApi, opts: PeleMountOptions | undefined, source: () => string): BlockHost {
+function peleHost(
+	plugin: FlowDiagramPlugin,
+	el: HTMLElement,
+	original: PeleApi,
+	opts: PeleMountOptions | undefined,
+	source: () => string,
+	setSource: (code: string) => void,
+): BlockHost {
 	const hostPath = () => viewOf(plugin, el)?.file?.path ?? null;
 	return {
 		sourcePath: () => {
@@ -61,6 +64,7 @@ function peleHost(plugin: FlowDiagramPlugin, el: HTMLElement, original: PeleApi,
 			const same = blocks.filter((b) => normalize(b.content) === want);
 			return same.length === 1 ? { lineStart: same[0].start, lineEnd: same[0].end } : null;
 		},
+		sourceChanged: setSource,
 		renderStandard: (target, text) => {
 			const m = original.mount(target, text, opts);
 			return () => m.destroy();
@@ -88,7 +92,14 @@ export function mountOnPele(
 	let native: PeleMounted | null = null;
 	const start = () => {
 		el.empty();
-		view = new MermaidBlockView(plugin, el, current, peleHost(plugin, el, original, opts, () => current));
+		view = new MermaidBlockView(plugin, el, current, peleHost(
+				plugin,
+				el,
+				original,
+				opts,
+				() => current,
+				(code) => (current = code),
+			));
 		view.load();
 	};
 	const stop = () => {

@@ -51,17 +51,32 @@ export function findMermaidBlocks(text: string): MermaidBlock[] {
 	return blocks;
 }
 
-function normalize(code: string): string {
-	return code.replace(/\r\n/g, "\n").replace(/\s+$/, "");
+/**
+ * 比較用に正規化する。改行コード・行末の空白・前後の空行・共通の字下げの違いは同じとみなす
+ * （Obsidian の描画エンジンから渡されるコードと、ノート上の書式が微妙に異なる場合があるため）。
+ */
+export function normalizeCode(code: string): string {
+	const lines = code
+		.replace(/\r\n?/g, "\n")
+		.split("\n")
+		.map((l) => l.replace(/\s+$/, ""));
+	while (lines.length && lines[0] === "") lines.shift();
+	while (lines.length && lines[lines.length - 1] === "") lines.pop();
+	const indents = lines.filter((l) => l !== "").map((l) => /^[ \t]*/.exec(l)![0].length);
+	const cut = indents.length ? Math.min(...indents) : 0;
+	return lines.map((l) => l.slice(cut)).join("\n");
 }
 
+const normalize = normalizeCode;
+
 /** 内容が originalCode と同じ mermaid ブロックの数 */
-export function countIdenticalBlocks(text: string, originalCode: string): number {
+export function countIdenticalBlocks(text: string, originalCode: string, sameContent?: (content: string) => boolean): number {
 	const want = normalize(originalCode);
-	return findMermaidBlocks(text).filter((b) => normalize(b.content) === want).length;
+	return findMermaidBlocks(text).filter((b) => normalize(b.content) === want || (sameContent?.(b.content) ?? false)).length;
 }
 
 /**
+ * @param sameContent 書式だけが異なる場合に、内容が編集開始時と同じかを判定する（省略時は正規化した文字列の一致のみ）
  * @param originalCount 編集開始時に、同じ内容のブロックがいくつあったか（不明なら null）。
  *   行番号の位置で一致しない場合に別の位置のブロックを対象にしてよいのは、これが 1 のときだけ。
  *   同一内容のブロックが複数あった場合、編集中のブロックが外部で変更されると
@@ -73,14 +88,16 @@ export function replaceMermaidBlock(
 	originalCode: string,
 	newCode: string,
 	originalCount: number | null = 1,
+	sameContent?: (content: string) => boolean,
 ): ReplaceResult {
 	const blocks = findMermaidBlocks(text);
 	const want = normalize(originalCode);
+	const same = (b: MermaidBlock) => normalize(b.content) === want || (sameContent?.(b.content) ?? false);
 	let target: MermaidBlock | undefined;
 	const hinted = blocks.find((b) => b.start === hintLineStart);
-	if (hinted && normalize(hinted.content) === want) target = hinted;
+	if (hinted && same(hinted)) target = hinted;
 	else {
-		const matches = blocks.filter((b) => normalize(b.content) === want);
+		const matches = blocks.filter(same);
 		if (matches.length === 1 && originalCount === 1) target = matches[0];
 		else if (blocks.length === 0) return { ok: false, reason: "not-found" };
 		// 行番号の位置のブロックが別内容に変わっている＝外部編集の可能性が高い

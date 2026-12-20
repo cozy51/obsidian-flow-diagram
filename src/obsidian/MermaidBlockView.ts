@@ -31,6 +31,11 @@ export interface BlockHost {
 	sectionInfo(el: HTMLElement): { lineStart: number; lineEnd: number } | null;
 	/** 標準表示を描画する。戻り値は後片付け。未指定なら Obsidian 同梱の Mermaid で描画する */
 	renderStandard?(target: HTMLElement, source: string): () => void;
+	/**
+	 * 保存でブロックのコードが変わったことを伝える。描画エンジン側が保持するコードを更新し、
+	 * 次の編集で古いコードと比較して「変更されています」と誤判定しないようにする
+	 */
+	sourceChanged?(code: string): void;
 }
 
 type Mode = "standard" | "custom" | "gui";
@@ -345,10 +350,20 @@ export class MermaidBlockView extends MarkdownRenderChild {
 				const file = this.plugin.app.vault.getAbstractFileByPath(this.sourcePath);
 				if (file instanceof TFile) text = await this.plugin.app.vault.cachedRead(file);
 			}
-			if (text !== null) this.identicalCount = countIdenticalBlocks(text, this.source);
+			if (text !== null) this.identicalCount = countIdenticalBlocks(text, this.source, this.sameContentFn());
 		} catch (e) {
 			console.error("[flow-diagram] failed to read note", e);
 		}
+	}
+
+	/** 書式だけが異なり、解析結果が編集開始時のコードと同じブロックかを判定する関数 */
+	private sameContentFn(): (content: string) => boolean {
+		const original = this.flow ? structureSignature(this.flow.model) : null;
+		return (content) => {
+			if (!original) return false;
+			const r = parseFlowchart(content);
+			return r.kind === "flowchart" && structureSignature(r.model) === original;
+		};
 	}
 
 	private findMarkdownView(): MarkdownView | undefined {
@@ -403,6 +418,7 @@ export class MermaidBlockView extends MarkdownRenderChild {
 			// 書き込み後は Obsidian がブロックを再描画する。再描画されない場合に備えて状態を更新しておく
 			this.source = code;
 			this.parsed = parseFlowchart(code);
+			this.host.sourceChanged?.(code);
 			this.exitGui();
 		}
 		return ok;
@@ -417,7 +433,9 @@ export class MermaidBlockView extends MarkdownRenderChild {
 		}
 		const info = this.host.sectionInfo(this.containerEl);
 		const hint = info ? info.lineStart : null;
-		const fail = (reason: string) => {
+		const sameContent = this.sameContentFn();
+		const fail = (reason: string, text?: string) => {
+			if (reason === "conflict") console.warn("[flow-diagram] save conflict", { hint, original: this.source, note: text });
 			const msg =
 				reason === "conflict"
 					? "図のコードが編集開始後に変更されています。上書きを防ぐため保存を中止しました。キャンセルしてから再度編集してください。"
@@ -435,23 +453,26 @@ export class MermaidBlockView extends MarkdownRenderChild {
 			.find((v): v is MarkdownView => v instanceof MarkdownView && v.file?.path === file.path);
 		if (view) {
 			const editor = view.editor;
-			const r = replaceMermaidBlock(editor.getValue(), hint, this.source, code, this.identicalCount);
-			if (!r.ok) return fail(r.reason);
+			const text = editor.getValue();
+			const r = replaceMermaidBlock(text, hint, this.source, code, this.identicalCount, sameContent);
+			if (!r.ok) return fail(r.reason, text);
 			const lines = code.replace(/\r\n/g, "\n").split("\n").map((l) => (l === "" ? r.block.prefix.trimEnd() : r.block.prefix + l));
 			editor.replaceRange(lines.join("\n") + "\n", { line: r.block.start + 1, ch: 0 }, { line: r.block.end, ch: 0 });
 			return true;
 		}
 
 		let failure: string | null = null;
+		let failedText: string | undefined;
 		await app.vault.process(file, (text) => {
-			const r = replaceMermaidBlock(text, hint, this.source, code, this.identicalCount);
+			const r = replaceMermaidBlock(text, hint, this.source, code, this.identicalCount, sameContent);
 			if (!r.ok) {
 				failure = r.reason;
+				failedText = text;
 				return text;
 			}
 			return r.text;
 		});
-		if (failure) return fail(failure);
+		if (failure) return fail(failure, failedText);
 		return true;
 	}
 

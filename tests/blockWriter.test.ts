@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { findMermaidBlocks, replaceMermaidBlock } from "../src/obsidian/blockWriter";
+import { countIdenticalBlocks, findMermaidBlocks, normalizeCode, replaceMermaidBlock } from "../src/obsidian/blockWriter";
+import { structureSignature } from "../src/flowchart/ops";
+import { parseFlowchart } from "../src/flowchart/parser";
 
 const NOTE = `# ノート
 
@@ -91,5 +93,32 @@ describe("同一内容のブロックがある場合の外部編集", () => {
 		const one = "追加行\n```mermaid\nflowchart LR\n    A --> B\n```";
 		const r = replaceMermaidBlock(one, 0, "flowchart LR\n    A --> B", "flowchart LR\n    A --> C", null);
 		expect(r.ok).toBe(false);
+	});
+});
+
+describe("書式だけが異なるブロック（保存できない問題の対策）", () => {
+	const note = "# ノート\n\n```mermaid\n\nflowchart TB\n    A --> B   \n\n```\n";
+	it("前後の空行・行末の空白・字下げの違いは同じ内容とみなす", () => {
+		expect(normalizeCode("\n  flowchart TB\n      A --> B  \r\n\n")).toBe("flowchart TB\n    A --> B");
+		const r = replaceMermaidBlock(note, 2, "flowchart TB\n    A --> B", "flowchart TB\n    A --> C");
+		expect(r.ok && r.text).toBe("# ノート\n\n```mermaid\nflowchart TB\n    A --> C\n```\n");
+	});
+	it("解析結果が同じなら書式が違っても同じ内容とみなす", () => {
+		const orig = "flowchart TB\n    A --> B\n    B --> C";
+		const parsed = parseFlowchart(orig);
+		if (parsed.kind !== "flowchart") throw new Error("parse failed");
+		const sig = structureSignature(parsed.model);
+		const same = (c: string) => {
+			const r = parseFlowchart(c);
+			return r.kind === "flowchart" && structureSignature(r.model) === sig;
+		};
+		const text = "```mermaid\nflowchart TB\n  A-->B\n  B-->C\n```";
+		expect(countIdenticalBlocks(text, orig)).toBe(0);
+		expect(countIdenticalBlocks(text, orig, same)).toBe(1);
+		const r = replaceMermaidBlock(text, 0, orig, "flowchart TB\n    A --> B\n    B --> D", 1, same);
+		expect(r.ok).toBe(true);
+		// 内容が本当に変わっている場合は従来どおり中止する
+		const changed = "```mermaid\nflowchart TB\n  A-->B\n  B-->X\n```";
+		expect(replaceMermaidBlock(changed, 0, orig, "flowchart TB\n    A --> B\n    B --> D", 1, same)).toEqual({ ok: false, reason: "conflict" });
 	});
 });
