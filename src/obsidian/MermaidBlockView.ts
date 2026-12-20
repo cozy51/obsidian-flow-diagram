@@ -11,11 +11,12 @@ import {
 	setTooltip,
 	TFile,
 } from "obsidian";
+import { needsCustomView } from "../editor/display";
 import { FlowEditor } from "../editor/FlowEditor";
 import { structureSignature } from "../flowchart/ops";
 import { parseFlowchart, ParseResult } from "../flowchart/parser";
 import { serializeFlowchart } from "../flowchart/serializer";
-import { defaultView, FlowModel } from "../flowchart/types";
+import { FlowModel } from "../flowchart/types";
 import { countIdenticalBlocks, replaceMermaidBlock } from "./blockWriter";
 import type FlowDiagramPlugin from "../main";
 import { originalPele } from "./pele";
@@ -68,22 +69,13 @@ export class MermaidBlockView extends MarkdownRenderChild {
 		this.mode = this.defaultMode();
 	}
 
-	/** 既定の表示モード。「自動」では手動配置や表示設定のある図をカスタム表示にする */
+	/** 既定の表示モード。「自動」では手動配置・表示設定・ゲート記号のある図をカスタム表示にする */
 	private defaultMode(): Mode {
 		const flow = this.parsed.kind === "flowchart" ? this.parsed : null;
 		if (!flow) return "standard";
 		const setting = this.plugin.settings.defaultView;
 		if (setting !== "auto") return setting;
-		const m = flow.model;
-		const d = defaultView();
-		const customized =
-			m.layout === "manual" ||
-			m.view.lanes !== d.lanes ||
-			m.view.numbering ||
-			m.view.edgeRouting !== d.edgeRouting ||
-			m.view.collapsed.length > 0 ||
-			Object.keys(m.view.nodeView).length > 0;
-		return customized ? "custom" : "standard";
+		return needsCustomView(flow.model) ? "custom" : "standard";
 	}
 
 	onload() {

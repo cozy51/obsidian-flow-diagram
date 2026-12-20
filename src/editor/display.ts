@@ -1,6 +1,6 @@
 import { CATEGORY_BY_CLASS } from "../flowchart/categories";
 import { mergeProps, parseProps } from "../flowchart/style";
-import { FlowEdge, FlowModel, FlowNode } from "../flowchart/types";
+import { defaultView, FlowEdge, FlowModel, FlowNode } from "../flowchart/types";
 
 /** ノードの見た目（classDef と style を合成） */
 export interface NodeLook {
@@ -153,4 +153,24 @@ export function displayText(label: string): string {
 
 export function hasImage(label: string): boolean {
 	return parseLabel(label).some((p) => p.type === "image");
+}
+
+/** 標準表示（Mermaid）では別の形になってしまう分類（FTA のゲート記号） */
+export const CUSTOM_SHAPE_CLASSES = ["fdAndGate", "fdOrGate"];
+
+/**
+ * 標準表示（Mermaid）では見た目が再現できず、カスタム表示にすべき図か。
+ * 手動配置・表示設定に加え、ゲート記号のように形が変わってしまうノードを含む図も対象。
+ */
+export function needsCustomView(m: FlowModel): boolean {
+	const d = defaultView();
+	return (
+		m.layout === "manual" ||
+		m.view.lanes !== d.lanes ||
+		m.view.numbering ||
+		m.view.edgeRouting !== d.edgeRouting ||
+		m.view.collapsed.length > 0 ||
+		Object.keys(m.view.nodeView).length > 0 ||
+		m.nodes.some((n) => n.classes.some((c) => CUSTOM_SHAPE_CLASSES.includes(c)))
+	);
 }

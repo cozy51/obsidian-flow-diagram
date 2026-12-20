@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import mermaid from "mermaid";
 import { BUILTIN_TEMPLATES, firstMermaidBlock } from "../src/templates";
-import { hiddenNodes, hierarchyNumbers, nodeProps, parseLabel, displayText } from "../src/editor/display";
+import { hiddenNodes, hierarchyNumbers, needsCustomView, nodeProps, parseLabel, displayText } from "../src/editor/display";
 import { autoLayout, laneLayout, laneOf, nodeSize } from "../src/editor/layout";
 import * as ops from "../src/flowchart/ops";
 import { serializeFlowchart } from "../src/flowchart/serializer";
@@ -121,5 +121,16 @@ describe("スイムレーン", () => {
 		const out = edit(LANES, (m) => ops.addGroup(m, "新しいレーン", []).model);
 		expect(out).toContain('subgraph G1["新しいレーン"]');
 		await expect(mermaid.parse(out)).resolves.toBeTruthy();
+	});
+});
+
+describe("既定の表示モード（自動）", () => {
+	it("FTA のゲートを含む図はカスタム表示にする（標準表示では形が変わるため）", () => {
+		const fta = BUILTIN_TEMPLATES.find((t) => t.name.includes("FTA"))!.code;
+		expect(needsCustomView(parseOk(fta).model)).toBe(true);
+		expect(needsCustomView(parseOk("flowchart TB\n  A[頂上] --> G([OR])\n  class G fdOrGate").model)).toBe(true);
+	});
+	it("表示設定もゲートもない図は標準表示のまま", () => {
+		expect(needsCustomView(parseOk("flowchart TB\n  A --> B\n  class B fdRootCause").model)).toBe(false);
 	});
 });
