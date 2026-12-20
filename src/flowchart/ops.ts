@@ -404,9 +404,15 @@ export function setEdgeRouting(m: FlowModel, v: EdgeRouting): FlowModel {
 	return r;
 }
 
+/**
+ * スイムレーンの表示を切り替える。
+ * 処理の流れがレーンを横切るように、縦レーンでは上→下、横レーンでは左→右へ向きを合わせる。
+ */
 export function setLanes(m: FlowModel, v: LaneMode): FlowModel {
 	const r = cloneModel(m);
 	r.view.lanes = v;
+	if (v === "vertical" && (r.direction === "LR" || r.direction === "RL")) r.direction = "TB";
+	if (v === "horizontal" && (r.direction === "TB" || r.direction === "BT")) r.direction = "LR";
 	return r;
 }
 

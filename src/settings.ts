@@ -34,7 +34,7 @@ export class FlowDiagramSettingTab extends PluginSettingTab {
 
 		new Setting(containerEl)
 			.setName("既定の表示")
-			.setDesc("mermaid ブロックを開いたときの表示。「自動」は手動配置やスイムレーンなどの表示設定がある図だけカスタム表示にします。")
+			.setDesc("mermaid ブロックを開いたときの表示。「自動」は手動配置やスイムレーンなどの表示設定、FTA のゲート記号がある図だけカスタム表示にします。")
 			.addDropdown((d) =>
 				d
 					.addOption("auto", "自動")
