@@ -54,10 +54,18 @@ const edgeTypes = { flow: EdgeView };
 const GROUP_PREFIX = "__sg__";
 const LANE_PREFIX = "__lane__";
 
+/**
+ * React Flow のインスタンス ID。既定値は全インスタンスで共通のため、
+ * 同じ画面に複数の図（閲覧表示とエディタなど）があると矢印マーカーの ID が衝突し、
+ * 非表示側の定義が参照されて矢印が消える。図ごとに一意にする。
+ */
+let flowSeq = 0;
+const FLOW_ID_BASE = Math.random().toString(36).slice(2, 8);
+
 /** エディタ間で共有するクリップボード（同じノート内の別の図にも貼り付けられる） */
 let clipboard: Clipboard | null = null;
 
-type BoxData = { title: string; w: number; h: number; fill?: string; stroke?: string; horizontal?: boolean };
+type BoxData = { title: string; w: number; h: number; fill?: string; stroke?: string; horizontal?: boolean; alt?: boolean };
 type GroupBoxNode = Node<BoxData, "groupbox">;
 
 function GroupBox({ data, selected }: { data: BoxData; selected?: boolean }) {
@@ -71,7 +79,7 @@ function GroupBox({ data, selected }: { data: BoxData; selected?: boolean }) {
 function LaneView({ data, selected }: { data: BoxData; selected?: boolean }) {
 	return (
 		<div
-			className={`fd-lane${data.horizontal ? " is-horizontal" : " is-vertical"}${selected ? " is-selected" : ""}`}
+			className={`fd-lane${data.horizontal ? " is-horizontal" : " is-vertical"}${data.alt ? " is-alt" : ""}${selected ? " is-selected" : ""}`}
 			style={{ width: data.w, height: data.h, background: data.fill, borderColor: data.stroke }}
 		>
 			<div className="fd-lane-title">{data.title}</div>
@@ -143,6 +151,7 @@ function Inner(props: FlowEditorProps) {
 	const { readOnly } = props;
 	const newLabel = props.newNodeLabel || "ノード";
 	const rf = useReactFlow();
+	const [flowId] = useState(() => `fd-${FLOW_ID_BASE}-${++flowSeq}`);
 	const [hist, setHist] = useState<History>({ past: [], present: props.initial, future: [] });
 	const model = hist.present;
 	const [nodes, setNodes] = useState<Node[]>([]);
@@ -209,7 +218,7 @@ function Inner(props: FlowEditorProps) {
 				pendingSelect.current = null;
 			}
 			const out: Node[] = [];
-			for (const b of info.bands) {
+			for (const [i, b] of info.bands.entries()) {
 				const fill = b.id ? lookOf(model.styles[b.id] ?? "").fill : undefined;
 				const stroke = b.id ? lookOf(model.styles[b.id] ?? "").stroke : undefined;
 				const id = `${LANE_PREFIX}${b.id ?? ""}`;
@@ -217,7 +226,7 @@ function Inner(props: FlowEditorProps) {
 					id,
 					type: "lane",
 					position: { x: b.x, y: b.y },
-					data: { title: b.title, w: b.w, h: b.h, fill, stroke, horizontal: model.view.lanes !== "vertical" },
+					data: { title: b.title, w: b.w, h: b.h, fill, stroke, horizontal: model.view.lanes !== "vertical", alt: i % 2 === 1 },
 					selectable: !readOnly && !!b.id,
 					draggable: false,
 					connectable: false,
@@ -698,8 +707,8 @@ function Inner(props: FlowEditorProps) {
 					}}
 				>
 					<option value="none">レーンなし</option>
-					<option value="horizontal">横レーン</option>
 					<option value="vertical">縦レーン</option>
+					<option value="horizontal">横レーン</option>
 				</select>
 				<ToolButton icon="list-ordered" label="階層番号を表示" active={model.view.numbering} onClick={() => commit(ops.setNumbering(model, !model.view.numbering))} iconFn={ic} />
 				<span className="fd-sep" />
@@ -747,6 +756,7 @@ function Inner(props: FlowEditorProps) {
 				{toolbar}
 				<div className="fd-canvas">
 					<ReactFlow
+						id={flowId}
 						nodes={nodes}
 						edges={edges}
 						nodeTypes={nodeTypes}

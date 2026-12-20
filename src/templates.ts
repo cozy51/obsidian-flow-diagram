@@ -64,7 +64,7 @@ export const BUILTIN_TEMPLATES: Template[] = [
 	{
 		name: "スイムレーン",
 		description: "部門ごとのレーンに分けた業務フロー",
-		code: `flowchart LR
+		code: `flowchart TB
     subgraph L1["営業"]
         A(["受注"]) --> B["見積作成"]
     end
@@ -77,7 +77,7 @@ export const BUILTIN_TEMPLATES: Template[] = [
     B --> C
     D --> E
 
-    %% flow-diagram: version=1 lanes=horizontal edge=step`,
+    %% flow-diagram: version=1 lanes=vertical edge=step`,
 	},
 	{
 		name: "ロジックツリー",

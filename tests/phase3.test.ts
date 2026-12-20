@@ -83,23 +83,38 @@ describe("スイムレーン", () => {
 		expect(laneOf(m, "A")).toBe("L1");
 		expect(laneOf(m, "E")).toBe("L3");
 	});
-	it("自動配置ではレーンごとに帯が重ならない", () => {
+	it("テンプレートは縦レーン（上→下）が基本", () => {
 		const m = parseOk(LANES).model;
-		const ids = m.nodes.map((n) => n.id);
-		const { positions, bands } = laneLayout(m, autoLayout(m, new Set(), false), ids, true);
-		expect(bands.map((b) => b.id)).toEqual(["L1", "L2", "L3"]);
-		for (let i = 1; i < bands.length; i++) expect(bands[i].y).toBeGreaterThanOrEqual(bands[i - 1].y + bands[i - 1].h - 0.5);
-		for (const n of m.nodes) {
-			const b = bands.find((x) => x.id === laneOf(m, n.id))!;
-			const s = nodeSize(n);
-			expect(positions[n.id].y).toBeGreaterThanOrEqual(b.y);
-			expect(positions[n.id].y + s.h).toBeLessThanOrEqual(b.y + b.h);
-		}
+		expect(m.view.lanes).toBe("vertical");
+		expect(m.direction).toBe("TB");
+	});
+	for (const mode of ["vertical", "horizontal"] as const) {
+		it(`自動配置ではレーンごとに帯が重ならない（${mode === "vertical" ? "縦" : "横"}レーン）`, () => {
+			const m = ops.setLanes(parseOk(LANES).model, mode);
+			const ids = m.nodes.map((n) => n.id);
+			const { positions, bands } = laneLayout(m, autoLayout(m, new Set(), false), ids, true);
+			const [p0, len] = mode === "vertical" ? (["x", "w"] as const) : (["y", "h"] as const);
+			expect(bands.map((b) => b.id)).toEqual(["L1", "L2", "L3"]);
+			for (let i = 1; i < bands.length; i++) expect(bands[i][p0]).toBeGreaterThanOrEqual(bands[i - 1][p0] + bands[i - 1][len] - 0.5);
+			for (const n of m.nodes) {
+				const b = bands.find((x) => x.id === laneOf(m, n.id))!;
+				const s = nodeSize(n);
+				expect(positions[n.id][p0]).toBeGreaterThanOrEqual(b[p0]);
+				expect(positions[n.id][p0] + s[len]).toBeLessThanOrEqual(b[p0] + b[len]);
+			}
+		});
+	}
+	it("レーンの向きに合わせて処理の向きを切り替える", () => {
+		const m = parseOk(LANES).model;
+		expect(ops.setLanes(m, "horizontal").direction).toBe("LR");
+		expect(ops.setLanes(ops.setLanes(m, "horizontal"), "vertical").direction).toBe("TB");
+		expect(ops.setLanes(ops.setDirection(m, "BT"), "vertical").direction).toBe("BT");
+		expect(ops.setLanes(m, "none").direction).toBe("TB");
 	});
 	it("レーン間のノード移動（ドロップ相当）を保存できる", async () => {
 		const out = edit(LANES, (m) => ops.moveNodesToGroup(m, ["B"], "L2"));
 		expect(laneOf(parseOk(out).model, "B")).toBe("L2");
-		expect(out).toContain("lanes=horizontal");
+		expect(out).toContain("lanes=vertical");
 		await expect(mermaid.parse(out)).resolves.toBeTruthy();
 	});
 	it("空のレーンも Mermaid として有効", async () => {

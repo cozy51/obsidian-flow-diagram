@@ -308,22 +308,33 @@
 	pointer-events: none !important;
 }
 
-/* スイムレーン */
+/* スイムレーン（部門の区切りが分かるよう、境界線を濃くし、帯の背景を交互に変える） */
 .fd-lane {
 	position: relative;
-	border: 1px solid var(--background-modifier-border);
+	border: 1px solid var(--text-faint);
 	background: var(--background-primary-alt);
 	box-sizing: border-box;
+}
+.fd-lane.is-alt {
+	background: var(--background-secondary);
+}
+.fd-lane.is-vertical {
+	border-left-width: 2px;
+	border-right-width: 2px;
+}
+.fd-lane.is-horizontal {
+	border-top-width: 2px;
+	border-bottom-width: 2px;
 }
 .fd-lane.is-selected {
 	border: 2px solid var(--interactive-accent);
 }
 .fd-lane-title {
 	position: absolute;
-	font-size: 12px;
-	font-weight: 600;
-	color: var(--text-muted);
-	background: var(--background-secondary);
+	font-size: 13px;
+	font-weight: 700;
+	color: var(--text-normal);
+	background: var(--background-modifier-border);
 	display: flex;
 	align-items: center;
 	justify-content: center;
@@ -335,14 +346,15 @@
 	bottom: 0;
 	width: 28px;
 	writing-mode: vertical-rl;
-	border-right: 1px solid var(--background-modifier-border);
+	text-orientation: upright;
+	border-right: 1px solid var(--text-faint);
 }
 .fd-lane.is-vertical .fd-lane-title {
 	left: 0;
 	right: 0;
 	top: 0;
-	height: 26px;
-	border-bottom: 1px solid var(--background-modifier-border);
+	height: 28px;
+	border-bottom: 1px solid var(--text-faint);
 }
 
 /* 階層番号・折りたたみ・検索・リンク・画像 */

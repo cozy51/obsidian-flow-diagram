@@ -69,7 +69,9 @@ export function sizeOf(model: FlowModel, n: FlowNode): Size {
  */
 export function autoLayout(model: FlowModel, hidden: Set<string> = new Set(), useGroups = true): Record<string, Point> {
 	const g = new dagre.graphlib.Graph({ compound: true, multigraph: true });
-	g.setGraph({ rankdir: model.direction, nodesep: 40, ranksep: 60, marginx: 20, marginy: 20 });
+	// レーン表示中はレーンをまたぐ段差で図が長くなるため、段の間隔を詰める
+	const ranksep = model.view.lanes !== "none" ? 40 : 60;
+	g.setGraph({ rankdir: model.direction, nodesep: 40, ranksep, marginx: 20, marginy: 20 });
 	g.setDefaultEdgeLabel(() => ({}));
 	const nodes = model.nodes.filter((n) => !hidden.has(n.id));
 	const sgIds = new Set(useGroups ? model.subgraphs.map((s) => s.id) : []);
@@ -151,6 +153,8 @@ export interface LaneBand extends Box {
 const LANE_PAD = 24;
 const LANE_LABEL = 36;
 const LANE_DEFAULT = 120;
+/** 縦レーン（列）は部門名と処理が並んで見えるよう少し広めにする */
+const LANE_DEFAULT_VERTICAL = 180;
 
 /** ノードが属するトップレベルの subgraph（＝レーン） */
 export function laneOf(model: FlowModel, nodeId: string): string | null {
@@ -200,7 +204,8 @@ export function laneLayout(
 	let first = true;
 	for (const id of order) {
 		const members = groups.get(id) ?? [];
-		const min = id ? (model.view.laneSize[id] ?? LANE_DEFAULT) : LANE_DEFAULT;
+		const base = horizontal ? LANE_DEFAULT : LANE_DEFAULT_VERTICAL;
+		const min = id ? (model.view.laneSize[id] ?? base) : base;
 		if (members.length === 0) {
 			if (first) cursor = 0;
 			cross.push({ id, c0: cursor, c1: cursor + min });
