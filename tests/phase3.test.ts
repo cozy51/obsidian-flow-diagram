@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import mermaid from "mermaid";
 import { BUILTIN_TEMPLATES, firstMermaidBlock } from "../src/templates";
 import { hiddenNodes, hierarchyNumbers, needsCustomView, nodeProps, parseLabel, displayText } from "../src/editor/display";
-import { autoLayout, laneLayout, laneOf, nodeSize } from "../src/editor/layout";
+import { autoLayout, laneLayout, laneOf, nodeSize, snapToLane } from "../src/editor/layout";
 import * as ops from "../src/flowchart/ops";
 import { serializeFlowchart } from "../src/flowchart/serializer";
 import { edit, parseOk } from "./helpers";
@@ -92,7 +92,7 @@ describe("スイムレーン", () => {
 		it(`自動配置ではレーンごとに帯が重ならない（${mode === "vertical" ? "縦" : "横"}レーン）`, () => {
 			const m = ops.setLanes(parseOk(LANES).model, mode);
 			const ids = m.nodes.map((n) => n.id);
-			const { positions, bands } = laneLayout(m, autoLayout(m, new Set(), false), ids, true);
+			const { positions, bands } = laneLayout(m, autoLayout(m, new Set(), false), ids);
 			const [p0, len] = mode === "vertical" ? (["x", "w"] as const) : (["y", "h"] as const);
 			expect(bands.map((b) => b.id)).toEqual(["L1", "L2", "L3"]);
 			for (let i = 1; i < bands.length; i++) expect(bands[i][p0]).toBeGreaterThanOrEqual(bands[i - 1][p0] + bands[i - 1][len] - 0.5);
@@ -104,6 +104,40 @@ describe("スイムレーン", () => {
 			}
 		});
 	}
+	it("手動配置でもレーンは隙間なく並び、保存・再表示を繰り返しても位置がずれない", () => {
+		const m0 = parseOk(LANES).model;
+		const ids = m0.nodes.map((n) => n.id);
+		// ノードを離れた位置に手動配置した状態
+		const auto = autoLayout(m0, new Set(), false);
+		const spread = Object.fromEntries(ids.map((id, i) => [id, { x: auto[id].x + i * 97, y: auto[id].y }]));
+		const m = ops.setManualPositions(m0, spread);
+		const r1 = laneLayout(m, m.positions, ids);
+		for (let i = 1; i < r1.bands.length; i++) expect(r1.bands[i].x).toBe(r1.bands[i - 1].x + r1.bands[i - 1].w);
+		const r2 = laneLayout(ops.setManualPositions(m, r1.positions), r1.positions, ids);
+		expect(r2.positions).toEqual(r1.positions);
+		expect(r2.bands).toEqual(r1.bands);
+	});
+	it("別のレーンへ移したノードは移動先レーンの中央に置き、重なるノードがあれば隣に並べる", () => {
+		const m = parseOk(LANES).model;
+		const ids = m.nodes.map((n) => n.id);
+		const { positions, bands } = laneLayout(m, autoLayout(m, new Set(), false), ids);
+		const L2 = bands.find((b) => b.id === "L2")!;
+		const b = nodeSize(m.nodes.find((n) => n.id === "B")!);
+		const p = snapToLane(m, positions, bands, ["B"], "L2").B;
+		expect(p.x + b.w / 2).toBeCloseTo(L2.x + L2.w / 2, 0);
+		expect(p.y).toBe(positions.B.y);
+		// C と同じ高さに置くと重なるため、C の隣へずらす
+		const atC = { ...positions, B: { x: positions.B.x, y: positions.C.y } };
+		const q = snapToLane(m, atC, bands, ["B"], "L2").B;
+		const c = nodeSize(m.nodes.find((n) => n.id === "C")!);
+		expect(q.x).toBeGreaterThanOrEqual(positions.C.x + c.w);
+		// 移した後もレーンの帯は隙間なく並ぶ
+		const moved = ops.moveNodesToGroup(m, ["B"], "L2");
+		const r = laneLayout(moved, { ...positions, B: q }, ids);
+		for (let i = 1; i < r.bands.length; i++) expect(r.bands[i].x).toBe(r.bands[i - 1].x + r.bands[i - 1].w);
+		expect(r.positions.B.x).toBeGreaterThanOrEqual(r.bands[1].x);
+		expect(r.positions.B.x + b.w).toBeLessThanOrEqual(r.bands[1].x + r.bands[1].w);
+	});
 	it("レーンの向きに合わせて処理の向きを切り替える", () => {
 		const m = parseOk(LANES).model;
 		expect(ops.setLanes(m, "horizontal").direction).toBe("LR");

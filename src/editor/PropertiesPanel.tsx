@@ -2,6 +2,7 @@ import { ReactNode, useEffect, useState } from "react";
 import { CATEGORY_GROUPS } from "../flowchart/categories";
 import * as ops from "../flowchart/ops";
 import { getProp } from "../flowchart/style";
+import { laneOf } from "./layout";
 import { FlowEdge, FlowModel, Head, LineType, SHAPE_LABELS, SHAPES, Shape } from "../flowchart/types";
 
 export interface Selection {
@@ -14,6 +15,8 @@ interface Props {
 	model: FlowModel;
 	sel: Selection;
 	commit(m: FlowModel): void;
+	/** ノードを別のレーンへ移す（手動配置ではレーンの中央へ寄せる） */
+	onMoveToLane?(ids: string[], lane: string | null): void;
 	onClose(): void;
 }
 
@@ -128,7 +131,17 @@ function groupOptions(model: FlowModel, exclude?: string) {
 		));
 }
 
-function NodeSection({ model, ids, commit }: { model: FlowModel; ids: string[]; commit(m: FlowModel): void }) {
+function NodeSection({
+	model,
+	ids,
+	commit,
+	onMoveToLane,
+}: {
+	model: FlowModel;
+	ids: string[];
+	commit(m: FlowModel): void;
+	onMoveToLane?(ids: string[], lane: string | null): void;
+}) {
 	const first = model.nodes.find((n) => n.id === ids[0]);
 	if (!first) return null;
 	const style = model.styles[first.id] ?? "";
@@ -169,12 +182,41 @@ function NodeSection({ model, ids, commit }: { model: FlowModel; ids: string[]; 
 			<NumberField label="文字サイズ" value={nv.fs} placeholder="自動" onCommit={(v) => commit(ops.setNodeView(model, ids, { fs: v }))} />
 			<NumberField label="幅" value={nv.w} placeholder="自動" onCommit={(v) => commit(ops.setNodeView(model, ids, { w: v }))} />
 			<NumberField label="高さ" value={nv.h} placeholder="自動" onCommit={(v) => commit(ops.setNodeView(model, ids, { h: v }))} />
-			<Field label="グループ">
-				<select className="dropdown" value={parent} onChange={(e) => commit(ops.moveNodesToGroup(model, ids, e.target.value || null))}>
-					<option value="">（なし）</option>
-					{groupOptions(model)}
-				</select>
-			</Field>
+			{model.view.lanes !== "none" ? (
+				<Field label="レーン">
+					<select
+						className="dropdown"
+						value={ids.every((id) => laneOf(model, id) === laneOf(model, first.id)) ? (laneOf(model, first.id) ?? "") : "__mixed__"}
+						title="ノードを置くレーン（部門）"
+						onChange={(e) => {
+							const lane = e.target.value || null;
+							if (onMoveToLane) onMoveToLane(ids, lane);
+							else commit(ops.moveNodesToGroup(model, ids, lane));
+						}}
+					>
+						{ids.length > 1 ? (
+							<option value="__mixed__" disabled hidden>
+								（複数）
+							</option>
+						) : null}
+						{model.subgraphs
+							.filter((sg) => !sg.parent)
+							.map((sg) => (
+								<option key={sg.id} value={sg.id}>
+									{sg.title}
+								</option>
+							))}
+						<option value="">（レーン外）</option>
+					</select>
+				</Field>
+			) : (
+				<Field label="グループ">
+					<select className="dropdown" value={parent} onChange={(e) => commit(ops.moveNodesToGroup(model, ids, e.target.value || null))}>
+						<option value="">（なし）</option>
+						{groupOptions(model)}
+					</select>
+				</Field>
+			)}
 			{CATEGORY_GROUPS.map((g) => {
 				const cur = first.classes.find((c) => g.items.some((i) => i.cls === c)) ?? "";
 				return (
@@ -324,7 +366,7 @@ export function PropertiesPanel(props: Props) {
 					×
 				</button>
 			</div>
-			{sel.nodes.length ? <NodeSection model={model} ids={sel.nodes} commit={commit} /> : null}
+			{sel.nodes.length ? <NodeSection model={model} ids={sel.nodes} commit={commit} onMoveToLane={props.onMoveToLane} /> : null}
 			{sel.edges.length ? <EdgeSection model={model} keys={sel.edges} commit={commit} /> : null}
 			{sel.groups.map((g) => (
 				<GroupSection key={g} model={model} id={g} commit={commit} />
