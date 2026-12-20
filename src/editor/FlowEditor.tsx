@@ -19,7 +19,8 @@ import { KeyboardEvent, MouseEvent, ReactNode, useCallback, useEffect, useMemo, 
 import { CATEGORY_BY_CLASS } from "../flowchart/categories";
 import * as ops from "../flowchart/ops";
 import { AddSide, Clipboard } from "../flowchart/ops";
-import { Direction, EdgeRouting, FlowEdge, FlowModel, LaneMode, Point } from "../flowchart/types";
+import { Direction, EdgeRouting, FlowEdge, FlowModel, isThemeId, LaneMode, Point, THEMES, ThemeId } from "../flowchart/types";
+import { THEME_LABELS } from "./themes";
 import { EditorContext, EditorContextValue } from "./context";
 import { edgeLook, hiddenNodes, hierarchyNumbers, lookOf, nodeProps } from "./display";
 import { EdgeView, FlowRFEdge } from "./EdgeView";
@@ -41,6 +42,8 @@ export interface FlowEditorProps {
 	onToggleFullscreen?: () => void;
 	/** 値が変わるたびに全体表示を行う */
 	fitSignal?: number;
+	/** 図にテーマの指定がないときのテーマ（設定の既定テーマ） */
+	defaultTheme?: ThemeId;
 	/** ラベル内のリンクを開く */
 	onOpenLink?: (target: string, external: boolean) => void;
 	/** ![[画像]] の表示用 URL */
@@ -831,6 +834,20 @@ function Inner(props: FlowEditorProps) {
 					<option value="horizontal">横レーン</option>
 				</select>
 				<ToolButton icon="list-ordered" label="階層番号を表示" active={model.view.numbering} onClick={() => commit(ops.setNumbering(model, !model.view.numbering))} iconFn={ic} />
+				<select
+					className="fd-select dropdown"
+					title="テーマ（カスタム表示・GUI 編集での図の配色）"
+					aria-label="テーマ"
+					value={model.view.theme ?? ""}
+					onChange={(e) => commit(ops.setTheme(model, isThemeId(e.target.value) ? e.target.value : null))}
+				>
+					<option value="">{`テーマ: 既定（${THEME_LABELS[props.defaultTheme ?? "default"].label}）`}</option>
+					{THEMES.map((t) => (
+						<option key={t} value={t} title={THEME_LABELS[t].description}>
+							{`テーマ: ${THEME_LABELS[t].label}`}
+						</option>
+					))}
+				</select>
 				<span className="fd-sep" />
 				<input
 					className="fd-search"
@@ -868,7 +885,7 @@ function Inner(props: FlowEditorProps) {
 		<EditorContext.Provider value={ctx}>
 			<div
 				ref={wrapRef}
-				className={`fd-editor${readOnly ? " is-readonly" : " is-editing"}`}
+				className={`fd-editor fd-theme-${model.view.theme ?? props.defaultTheme ?? "default"}${readOnly ? " is-readonly" : " is-editing"}`}
 				tabIndex={readOnly ? -1 : 0}
 				onKeyDown={onKeyDown}
 				onDoubleClick={onDoubleClick}

@@ -189,3 +189,33 @@ describe("既定の表示モード（自動）", () => {
 		expect(needsCustomView(parseOk("flowchart TB\n  A --> B\n  class B fdRootCause").model)).toBe(false);
 	});
 });
+
+describe("テーマ", () => {
+	const CODE = "flowchart LR\n    A[開始] --> B[終了]";
+	it("図ごとのテーマを保存・復元し、Mermaid として有効", async () => {
+		const out = edit(CODE, (m) => ops.setTheme(m, "blue"));
+		expect(out).toBe(CODE + "\n\n    %% flow-diagram: version=1 theme=blue");
+		expect(parseOk(out).model.view.theme).toBe("blue");
+		await expect(mermaid.parse(out)).resolves.toBeTruthy();
+		// 既定に戻すとメタ情報の行もなくなる
+		expect(edit(out, (m) => ops.setTheme(m, null)).trimEnd()).toBe(CODE);
+	});
+	it("無編集なら同一、テーマを変えても図の行は維持する", () => {
+		const code = "flowchart LR\n    A[開始] --> B[終了]\n    %% flow-diagram: version=1 edge=step theme=pop";
+		expect(edit(code, (m) => m)).toBe(code);
+		const out = edit(code, (m) => ops.setTheme(m, "green"));
+		expect(out.startsWith("flowchart LR\n    A[開始] --> B[終了]\n")).toBe(true);
+		expect(out).toContain("%% flow-diagram: version=1 edge=step theme=green");
+		expect(out).not.toContain("theme=pop");
+	});
+	it("知らないテーマ名は無視し、行は消さずに残す", () => {
+		const code = "flowchart LR\n    A --> B\n    %% flow-diagram: version=1 theme=unknown";
+		const r = parseOk(code);
+		expect(r.model.view.theme).toBeNull();
+		expect(edit(code, (m) => m)).toBe(code);
+	});
+	it("テーマを指定した図はカスタム表示にする", () => {
+		expect(needsCustomView(parseOk(CODE).model)).toBe(false);
+		expect(needsCustomView(ops.setTheme(parseOk(CODE).model, "mono"))).toBe(true);
+	});
+});

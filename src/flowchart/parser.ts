@@ -1,6 +1,7 @@
 import { normalizeProps, mergeProps } from "./style";
 import {
 	defaultView,
+	isThemeId,
 	Direction,
 	FlowEdge,
 	FlowModel,
@@ -438,6 +439,7 @@ function parseMeta(body: string, model: FlowModel, extra: string[], issues: stri
 		else if (k === "edge" && (val === "bezier" || val === "step" || val === "straight")) v.edgeRouting = val;
 		else if (k === "lanes" && (val === "horizontal" || val === "vertical" || val === "none")) v.lanes = val;
 		else if (k === "numbering") v.numbering = val === "on";
+		else if (k === "theme" && val && isThemeId(val)) v.theme = val;
 		else known = false;
 	}
 	if (!known) extra.push(rawLine.trim());

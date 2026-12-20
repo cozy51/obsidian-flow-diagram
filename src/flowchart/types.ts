@@ -66,6 +66,13 @@ export interface Point {
 export type EdgeRouting = "bezier" | "step" | "straight";
 export type LaneMode = "none" | "horizontal" | "vertical";
 
+/** カスタム表示・GUI 編集の配色テーマ（"default" は Obsidian のテーマに合わせる） */
+export const THEMES = ["default", "mono", "blue", "green", "warm", "pop"] as const;
+export type ThemeId = (typeof THEMES)[number];
+export function isThemeId(v: string): v is ThemeId {
+	return (THEMES as readonly string[]).includes(v);
+}
+
 export interface NodeView {
 	w?: number;
 	h?: number;
@@ -85,6 +92,8 @@ export interface ViewSettings {
 	collapsed: string[];
 	/** レーンの幅（レーン方向と直交する太さ） */
 	laneSize: Record<string, number>;
+	/** 配色テーマ。未指定（null）なら設定の既定テーマ */
+	theme: ThemeId | null;
 }
 
 export interface FlowModel {
@@ -106,7 +115,7 @@ export interface FlowModel {
 }
 
 export function defaultView(): ViewSettings {
-	return { edgeRouting: "bezier", lanes: "none", numbering: false, nodeView: {}, collapsed: [], laneSize: {} };
+	return { edgeRouting: "bezier", lanes: "none", numbering: false, nodeView: {}, collapsed: [], laneSize: {}, theme: null };
 }
 
 export const SHAPES: Shape[] = [

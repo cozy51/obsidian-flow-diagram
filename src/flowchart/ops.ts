@@ -9,6 +9,7 @@ import {
 	FlowSubgraph,
 	Head,
 	LaneMode,
+	ThemeId,
 	LineType,
 	NodeView,
 	Point,
@@ -440,6 +441,13 @@ export function setLaneSize(m: FlowModel, id: string, size: number | undefined):
 	return r;
 }
 
+export function setTheme(m: FlowModel, theme: ThemeId | null): FlowModel {
+	if (m.view.theme === theme) return m;
+	const r = cloneModel(m);
+	r.view.theme = theme;
+	return r;
+}
+
 export function setNumbering(m: FlowModel, on: boolean): FlowModel {
 	const r = cloneModel(m);
 	r.view.numbering = on;
@@ -463,5 +471,5 @@ export function structureSignature(m: FlowModel): string {
 		.map(([k, v]) => `${k}|${normalizeProps(v)}`)
 		.filter((x) => !x.endsWith("|"))
 		.sort();
-	return JSON.stringify({ d: m.direction, nodes, edges, subgraphs, styles, layout: m.layout, view: m.view.edgeRouting + m.view.lanes + m.view.numbering });
+	return JSON.stringify({ d: m.direction, nodes, edges, subgraphs, styles, layout: m.layout, view: m.view.edgeRouting + m.view.lanes + m.view.numbering + (m.view.theme ?? "") });
 }
