@@ -2,9 +2,30 @@ import { BaseEdge, Edge, EdgeLabelRenderer, EdgeProps, getBezierPath, getSmoothS
 import { useContext, useEffect, useRef, useState } from "react";
 import { EdgeRouting, LineType } from "../flowchart/types";
 import { EditorContext } from "./context";
+import { avoidLaneCuts } from "./layout";
 
-export type FlowEdgeData = { label: string; line: LineType; routing: EdgeRouting };
+export type FlowEdgeData = {
+	label: string;
+	line: LineType;
+	routing: EdgeRouting;
+	/** スイムレーンの区切り線の位置と向き（折れ位置が重ならないようにする） */
+	laneCuts?: number[];
+	laneAxis?: "x" | "y";
+};
 export type FlowRFEdge = Edge<FlowEdgeData, "flow">;
+
+/** 直角の接続線の折れ位置を、レーンの区切り線からずらす */
+function laneCenter(data: FlowEdgeData | undefined, sx: number, sy: number, tx: number, ty: number): { centerX?: number; centerY?: number } {
+	if (!data?.laneCuts?.length) return {};
+	if (data.laneAxis === "x") {
+		const c = (sx + tx) / 2;
+		const v = avoidLaneCuts(c, data.laneCuts, tx);
+		return v === c ? {} : { centerX: v };
+	}
+	const c = (sy + ty) / 2;
+	const v = avoidLaneCuts(c, data.laneCuts, ty);
+	return v === c ? {} : { centerY: v };
+}
 
 export function EdgeView(props: EdgeProps<FlowRFEdge>) {
 	const { id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, markerEnd, markerStart, style, selected, data } = props;
@@ -12,7 +33,7 @@ export function EdgeView(props: EdgeProps<FlowRFEdge>) {
 	const routing = data?.routing ?? "bezier";
 	const [path, lx, ly] =
 		routing === "step"
-			? getSmoothStepPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, borderRadius: 6 })
+			? getSmoothStepPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, borderRadius: 6, ...laneCenter(data, sourceX, sourceY, targetX, targetY) })
 			: routing === "straight"
 				? getStraightPath({ sourceX, sourceY, targetX, targetY })
 				: getBezierPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition });
@@ -33,6 +54,7 @@ export function EdgeView(props: EdgeProps<FlowRFEdge>) {
 
 	return (
 		<>
+			{data?.laneCuts?.length ? <path d={path} className="fd-edge-halo" /> : null}
 			<BaseEdge id={id} path={path} markerEnd={markerEnd} markerStart={markerStart} style={style} interactionWidth={16} />
 			<EdgeLabelRenderer>
 				<div

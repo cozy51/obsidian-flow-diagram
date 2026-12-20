@@ -278,6 +278,13 @@
 }
 
 /* 接続線ラベル */
+/* スイムレーン表示中は接続線の下に縁取りを描き、区切り線と交わる所で線が途切れて見えるようにする */
+.fd-edge-halo {
+	fill: none;
+	stroke: var(--fd-lane-bg);
+	stroke-width: 6;
+	pointer-events: none;
+}
 .fd-edge-label-wrap {
 	position: absolute;
 	pointer-events: all;

@@ -307,3 +307,25 @@ export function laneDropTarget(model: FlowModel, bands: LaneBand[], laneId: stri
 	const at = index < others.length ? c0(others[index]) : c0(others[others.length - 1]) + len(others[others.length - 1]);
 	return { index, at };
 }
+
+/** レーンの区切り線の位置（縦レーンでは x、横レーンでは y） */
+export function laneCuts(model: FlowModel, bands: LaneBand[]): number[] {
+	const horizontal = model.view.lanes !== "vertical";
+	const cuts = bands.map((b) => (horizontal ? b.y : b.x));
+	const last = bands[bands.length - 1];
+	if (last) cuts.push(horizontal ? last.y + last.h : last.x + last.w);
+	return cuts;
+}
+
+const CUT_NEAR = 14;
+const CUT_SHIFT = 22;
+
+/**
+ * 直角の接続線の折れ位置が区切り線に重なる場合、移動先（toward）側のレーンへずらす。
+ * レーンの中央にあるノード同士を結ぶと、折れ位置（中間点）がちょうど区切り線になるため。
+ */
+export function avoidLaneCuts(center: number, cuts: number[], toward: number): number {
+	const near = cuts.find((c) => Math.abs(c - center) < CUT_NEAR);
+	if (near === undefined) return center;
+	return near + (toward >= near ? CUT_SHIFT : -CUT_SHIFT);
+}
