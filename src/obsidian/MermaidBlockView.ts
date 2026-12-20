@@ -80,7 +80,8 @@ export class MermaidBlockView extends MarkdownRenderChild {
 		if (!flow) return "standard";
 		const setting = this.plugin.settings.defaultView;
 		if (setting !== "auto") return setting;
-		return needsCustomView(flow.model) ? "custom" : "standard";
+		// 既定のテーマを「標準」以外にした場合も、テーマが反映されるカスタム表示にする
+		return needsCustomView(flow.model) || this.plugin.settings.defaultTheme !== "default" ? "custom" : "standard";
 	}
 
 	onload() {
@@ -329,8 +330,17 @@ export class MermaidBlockView extends MarkdownRenderChild {
 					return f ? app.vault.getResourcePath(f) : null;
 				},
 				newNodeLabel: this.plugin.settings.newNodeLabel,
+				defaultTheme: this.plugin.settings.defaultTheme,
 			}),
 		);
+	}
+
+	/** 設定の変更（既定のテーマなど）を反映する。GUI 編集中の図はそのままにする */
+	refreshSettings() {
+		if (this.mode === "gui") return;
+		this.mode = this.defaultMode();
+		this.unmountReact();
+		this.render();
 	}
 
 	private enterGui() {

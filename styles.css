@@ -63,8 +63,28 @@
 
 /* ===== React Flow エディタ ===== */
 .fd-editor {
+	/* テーマで切り替える色（標準テーマ。下の .fd-theme-* で上書きする） */
+	--fd-canvas-bg: var(--background-primary);
+	--fd-node-fill: var(--background-secondary);
+	--fd-node-stroke: var(--text-faint);
+	--fd-node-stroke-width: 1.5;
+	--fd-node-text: var(--text-normal);
+	--fd-node-shadow: none;
+	--fd-node-weight: normal;
 	--fd-edge-color: var(--text-muted);
-	--xy-edge-stroke: var(--text-muted);
+	--fd-edge-width: 1;
+	--fd-label-bg: var(--background-primary);
+	--fd-label-text: var(--text-muted);
+	--fd-group-bg: var(--background-primary-alt);
+	--fd-group-border: var(--background-modifier-border-hover, var(--text-faint));
+	--fd-group-text: var(--text-muted);
+	--fd-lane-bg: var(--background-primary-alt);
+	--fd-lane-bg-alt: var(--background-secondary);
+	--fd-lane-border: var(--text-faint);
+	--fd-lane-title-bg: var(--background-modifier-border);
+	--fd-lane-title-text: var(--text-normal);
+	--xy-edge-stroke: var(--fd-edge-color);
+	--xy-edge-stroke-width: var(--fd-edge-width);
 	--xy-edge-stroke-selected: var(--interactive-accent);
 	--xy-handle-background-color: var(--interactive-accent);
 	--xy-handle-border-color: var(--background-primary);
@@ -77,7 +97,7 @@
 	height: var(--fd-editor-height, 440px);
 	border: 1px solid var(--background-modifier-border);
 	border-radius: var(--radius-m);
-	background: var(--background-primary);
+	background: var(--fd-canvas-bg);
 	outline: none;
 	overflow: hidden;
 	resize: vertical;
@@ -163,7 +183,8 @@
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	color: var(--text-normal);
+	color: var(--fd-node-text);
+	font-weight: var(--fd-node-weight);
 	font-size: 13px;
 	line-height: 20px;
 }
@@ -172,10 +193,13 @@
 	inset: 0;
 	overflow: visible;
 }
+.fd-node-shape {
+	filter: var(--fd-node-shadow);
+}
 .fd-node-shape path {
-	fill: var(--background-secondary);
-	stroke: var(--text-faint);
-	stroke-width: 1.5;
+	fill: var(--fd-node-fill);
+	stroke: var(--fd-node-stroke);
+	stroke-width: var(--fd-node-stroke-width);
 }
 .fd-node.is-selected .fd-node-shape path {
 	stroke: var(--interactive-accent);
@@ -265,8 +289,8 @@
 .fd-edge-label {
 	padding: 0 4px;
 	border-radius: var(--radius-s);
-	background: var(--background-primary);
-	color: var(--text-muted);
+	background: var(--fd-label-bg);
+	color: var(--fd-label-text);
 	white-space: pre;
 }
 .fd-edge-label-wrap.is-selected .fd-edge-label {
@@ -291,9 +315,9 @@
 
 /* グループ（subgraph） */
 .fd-group {
-	border: 1px dashed var(--background-modifier-border-hover, var(--text-faint));
+	border: 1px dashed var(--fd-group-border);
 	border-radius: var(--radius-m);
-	background: var(--background-primary-alt);
+	background: var(--fd-group-bg);
 }
 .fd-group.is-selected {
 	border: 2px solid var(--interactive-accent);
@@ -301,7 +325,7 @@
 .fd-group-title {
 	padding: 4px 8px;
 	font-size: 12px;
-	color: var(--text-muted);
+	color: var(--fd-group-text);
 }
 .is-readonly .react-flow__node-groupbox,
 .is-readonly .react-flow__node-lane {
@@ -311,12 +335,12 @@
 /* スイムレーン（部門の区切りが分かるよう、境界線を濃くし、帯の背景を交互に変える） */
 .fd-lane {
 	position: relative;
-	border: 1px solid var(--text-faint);
-	background: var(--background-primary-alt);
+	border: 1px solid var(--fd-lane-border);
+	background: var(--fd-lane-bg);
 	box-sizing: border-box;
 }
 .fd-lane.is-alt {
-	background: var(--background-secondary);
+	background: var(--fd-lane-bg-alt);
 }
 .fd-lane.is-vertical {
 	border-left-width: 2px;
@@ -328,6 +352,29 @@
 }
 .fd-lane.is-selected {
 	border: 2px solid var(--interactive-accent);
+}
+/* レーンの並べ替え：部門名をドラッグする */
+.react-flow__node-lane.draggable {
+	cursor: default;
+}
+.fd-lane-title.is-movable {
+	cursor: grab;
+}
+.fd-lane-title.is-movable:hover {
+	text-decoration: underline dotted;
+	text-underline-offset: 3px;
+}
+.fd-lane.is-dragging {
+	opacity: 0.85;
+	box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+}
+.fd-lane.is-dragging .fd-lane-title {
+	cursor: grabbing;
+}
+.fd-lane-insert {
+	background: var(--interactive-accent);
+	border-radius: 2px;
+	pointer-events: none;
 }
 /* ドラッグ中の移動先レーン */
 .fd-lane.is-drop-target {
@@ -351,8 +398,8 @@
 	position: absolute;
 	font-size: 13px;
 	font-weight: 700;
-	color: var(--text-normal);
-	background: var(--background-modifier-border);
+	color: var(--fd-lane-title-text);
+	background: var(--fd-lane-title-bg);
 	display: flex;
 	align-items: center;
 	justify-content: center;
@@ -365,14 +412,14 @@
 	width: 28px;
 	writing-mode: vertical-rl;
 	text-orientation: upright;
-	border-right: 1px solid var(--text-faint);
+	border-right: 1px solid var(--fd-lane-border);
 }
 .fd-lane.is-vertical .fd-lane-title {
 	left: 0;
 	right: 0;
 	top: 0;
 	height: 28px;
-	border-bottom: 1px solid var(--text-faint);
+	border-bottom: 1px solid var(--fd-lane-border);
 }
 
 /* 階層番号・折りたたみ・検索・リンク・画像 */
@@ -589,4 +636,93 @@
 
 .fd-suggest-desc {
 	color: var(--text-muted);
+}
+
+/* ===== 配色テーマ（色は Obsidian の CSS 変数から作る） ===== */
+/* モノクロ：白地に黒の線。印刷や資料向け */
+.fd-editor.fd-theme-mono {
+	--fd-node-fill: var(--background-primary);
+	--fd-node-stroke: var(--text-normal);
+	--fd-node-stroke-width: 1.5;
+	--fd-edge-color: var(--text-normal);
+	--fd-edge-width: 1.2;
+	--fd-label-text: var(--text-normal);
+	--fd-group-bg: transparent;
+	--fd-group-border: var(--text-normal);
+	--fd-group-text: var(--text-normal);
+	--fd-lane-bg: var(--background-primary);
+	--fd-lane-bg-alt: var(--background-primary);
+	--fd-lane-border: var(--text-normal);
+	--fd-lane-title-bg: var(--background-primary);
+	--fd-lane-title-text: var(--text-normal);
+}
+/* ビジネス：青を基調にした、すっきりした配色 */
+.fd-editor.fd-theme-blue {
+	--fd-node-fill: rgba(var(--color-blue-rgb, 8, 109, 221), 0.1);
+	--fd-node-stroke: var(--color-blue, #086ddd);
+	--fd-node-stroke-width: 1.5;
+	--fd-edge-color: rgba(var(--color-blue-rgb, 8, 109, 221), 0.75);
+	--fd-edge-width: 1.4;
+	--fd-label-text: var(--color-blue, #086ddd);
+	--fd-group-bg: rgba(var(--color-blue-rgb, 8, 109, 221), 0.04);
+	--fd-group-border: rgba(var(--color-blue-rgb, 8, 109, 221), 0.5);
+	--fd-group-text: var(--color-blue, #086ddd);
+	--fd-lane-bg: var(--background-primary);
+	--fd-lane-bg-alt: rgba(var(--color-blue-rgb, 8, 109, 221), 0.04);
+	--fd-lane-border: rgba(var(--color-blue-rgb, 8, 109, 221), 0.45);
+	--fd-lane-title-bg: var(--color-blue, #086ddd);
+	--fd-lane-title-text: var(--text-on-accent, #ffffff);
+}
+/* ナチュラル：緑を基調にした、やわらかい配色 */
+.fd-editor.fd-theme-green {
+	--fd-node-fill: rgba(var(--color-green-rgb, 8, 185, 78), 0.12);
+	--fd-node-stroke: rgba(var(--color-green-rgb, 8, 185, 78), 0.8);
+	--fd-node-stroke-width: 1.5;
+	--fd-edge-color: rgba(var(--color-green-rgb, 8, 185, 78), 0.8);
+	--fd-edge-width: 1.4;
+	--fd-label-text: var(--text-normal);
+	--fd-group-bg: rgba(var(--color-green-rgb, 8, 185, 78), 0.05);
+	--fd-group-border: rgba(var(--color-green-rgb, 8, 185, 78), 0.5);
+	--fd-group-text: var(--text-normal);
+	--fd-lane-bg: rgba(var(--color-green-rgb, 8, 185, 78), 0.03);
+	--fd-lane-bg-alt: rgba(var(--color-green-rgb, 8, 185, 78), 0.08);
+	--fd-lane-border: rgba(var(--color-green-rgb, 8, 185, 78), 0.45);
+	--fd-lane-title-bg: rgba(var(--color-green-rgb, 8, 185, 78), 0.22);
+	--fd-lane-title-text: var(--text-normal);
+}
+/* ウォーム：オレンジ・黄色を基調にした、あたたかい配色 */
+.fd-editor.fd-theme-warm {
+	--fd-node-fill: rgba(var(--color-yellow-rgb, 224, 172, 0), 0.16);
+	--fd-node-stroke: var(--color-orange, #ec7500);
+	--fd-node-stroke-width: 1.5;
+	--fd-edge-color: rgba(var(--color-orange-rgb, 236, 117, 0), 0.8);
+	--fd-edge-width: 1.4;
+	--fd-label-text: var(--text-normal);
+	--fd-group-bg: rgba(var(--color-yellow-rgb, 224, 172, 0), 0.06);
+	--fd-group-border: rgba(var(--color-orange-rgb, 236, 117, 0), 0.5);
+	--fd-group-text: var(--text-normal);
+	--fd-lane-bg: rgba(var(--color-yellow-rgb, 224, 172, 0), 0.04);
+	--fd-lane-bg-alt: rgba(var(--color-yellow-rgb, 224, 172, 0), 0.1);
+	--fd-lane-border: rgba(var(--color-orange-rgb, 236, 117, 0), 0.45);
+	--fd-lane-title-bg: rgba(var(--color-orange-rgb, 236, 117, 0), 0.25);
+	--fd-lane-title-text: var(--text-normal);
+}
+/* ポップ：紫・ピンクを基調に、丸みと影をつけた配色 */
+.fd-editor.fd-theme-pop {
+	--fd-node-fill: rgba(var(--color-purple-rgb, 120, 82, 238), 0.12);
+	--fd-node-stroke: var(--color-purple, #7852ee);
+	--fd-node-stroke-width: 2;
+	--fd-node-shadow: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.18));
+	--fd-node-weight: 600;
+	--fd-edge-color: var(--color-pink, #d53984);
+	--fd-edge-width: 2;
+	--fd-label-text: var(--color-pink, #d53984);
+	--fd-group-bg: rgba(var(--color-pink-rgb, 213, 57, 132), 0.05);
+	--fd-group-border: rgba(var(--color-pink-rgb, 213, 57, 132), 0.6);
+	--fd-group-text: var(--color-purple, #7852ee);
+	--fd-lane-bg: rgba(var(--color-purple-rgb, 120, 82, 238), 0.03);
+	--fd-lane-bg-alt: rgba(var(--color-pink-rgb, 213, 57, 132), 0.06);
+	--fd-lane-border: rgba(var(--color-purple-rgb, 120, 82, 238), 0.45);
+	--fd-lane-title-bg: var(--color-purple, #7852ee);
+	--fd-lane-title-text: var(--text-on-accent, #ffffff);
 }

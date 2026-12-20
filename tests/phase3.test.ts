@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import mermaid from "mermaid";
 import { BUILTIN_TEMPLATES, firstMermaidBlock } from "../src/templates";
 import { hiddenNodes, hierarchyNumbers, needsCustomView, nodeProps, parseLabel, displayText } from "../src/editor/display";
-import { autoLayout, laneLayout, laneOf, nodeSize, snapToLane } from "../src/editor/layout";
+import { autoLayout, laneDropTarget, laneLayout, laneOf, nodeSize, snapToLane } from "../src/editor/layout";
 import * as ops from "../src/flowchart/ops";
 import { serializeFlowchart } from "../src/flowchart/serializer";
 import { edit, parseOk } from "./helpers";
@@ -138,6 +138,27 @@ describe("スイムレーン", () => {
 		expect(r.positions.B.x).toBeGreaterThanOrEqual(r.bands[1].x);
 		expect(r.positions.B.x + b.w).toBeLessThanOrEqual(r.bands[1].x + r.bands[1].w);
 	});
+	it("レーンをドラッグした位置から移動先を決め、並べ替えて保存できる", async () => {
+		const m = parseOk(LANES).model;
+		const ids = m.nodes.map((n) => n.id);
+		const { bands } = laneLayout(m, autoLayout(m, new Set(), false), ids);
+		const [b1, , b3] = bands;
+		// 営業レーンを製造レーンの中央より右へ → 末尾
+		const t = laneDropTarget(m, bands, "L1", b3.x + b3.w * 0.8);
+		expect(t).toEqual({ index: 2, at: b3.x + b3.w });
+		// 元の位置付近 → 先頭のまま（並びは変わらない）
+		expect(laneDropTarget(m, bands, "L1", b1.x + b1.w / 2).index).toBe(0);
+		expect(ops.moveGroupTo(m, "L1", 0)).toBe(m);
+		// 製造レーンを先頭へ
+		expect(laneDropTarget(m, bands, "L3", b1.x + 5).index).toBe(0);
+		const out = edit(LANES, (x) => ops.moveGroupTo(x, "L1", t.index));
+		expect(out.indexOf('subgraph L2')).toBeLessThan(out.indexOf('subgraph L3'));
+		expect(out.indexOf('subgraph L3')).toBeLessThan(out.indexOf('subgraph L1'));
+		const re = parseOk(out).model;
+		expect(laneLayout(re, autoLayout(re, new Set(), false), ids).bands.map((b) => b.title)).toEqual(["設計", "製造", "営業"]);
+		expect(laneOf(re, "A")).toBe("L1");
+		await expect(mermaid.parse(out)).resolves.toBeTruthy();
+	});
 	it("レーンの向きに合わせて処理の向きを切り替える", () => {
 		const m = parseOk(LANES).model;
 		expect(ops.setLanes(m, "horizontal").direction).toBe("LR");
@@ -166,5 +187,35 @@ describe("既定の表示モード（自動）", () => {
 	});
 	it("表示設定もゲートもない図は標準表示のまま", () => {
 		expect(needsCustomView(parseOk("flowchart TB\n  A --> B\n  class B fdRootCause").model)).toBe(false);
+	});
+});
+
+describe("テーマ", () => {
+	const CODE = "flowchart LR\n    A[開始] --> B[終了]";
+	it("図ごとのテーマを保存・復元し、Mermaid として有効", async () => {
+		const out = edit(CODE, (m) => ops.setTheme(m, "blue"));
+		expect(out).toBe(CODE + "\n\n    %% flow-diagram: version=1 theme=blue");
+		expect(parseOk(out).model.view.theme).toBe("blue");
+		await expect(mermaid.parse(out)).resolves.toBeTruthy();
+		// 既定に戻すとメタ情報の行もなくなる
+		expect(edit(out, (m) => ops.setTheme(m, null)).trimEnd()).toBe(CODE);
+	});
+	it("無編集なら同一、テーマを変えても図の行は維持する", () => {
+		const code = "flowchart LR\n    A[開始] --> B[終了]\n    %% flow-diagram: version=1 edge=step theme=pop";
+		expect(edit(code, (m) => m)).toBe(code);
+		const out = edit(code, (m) => ops.setTheme(m, "green"));
+		expect(out.startsWith("flowchart LR\n    A[開始] --> B[終了]\n")).toBe(true);
+		expect(out).toContain("%% flow-diagram: version=1 edge=step theme=green");
+		expect(out).not.toContain("theme=pop");
+	});
+	it("知らないテーマ名は無視し、行は消さずに残す", () => {
+		const code = "flowchart LR\n    A --> B\n    %% flow-diagram: version=1 theme=unknown";
+		const r = parseOk(code);
+		expect(r.model.view.theme).toBeNull();
+		expect(edit(code, (m) => m)).toBe(code);
+	});
+	it("テーマを指定した図はカスタム表示にする", () => {
+		expect(needsCustomView(parseOk(CODE).model)).toBe(false);
+		expect(needsCustomView(ops.setTheme(parseOk(CODE).model, "mono"))).toBe(true);
 	});
 });

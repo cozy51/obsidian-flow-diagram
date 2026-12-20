@@ -171,6 +171,7 @@ export function needsCustomView(m: FlowModel): boolean {
 		m.view.edgeRouting !== d.edgeRouting ||
 		m.view.collapsed.length > 0 ||
 		Object.keys(m.view.nodeView).length > 0 ||
+		m.view.theme !== null ||
 		m.nodes.some((n) => n.classes.some((c) => CUSTOM_SHAPE_CLASSES.includes(c)))
 	);
 }

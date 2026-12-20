@@ -110,6 +110,11 @@ export default class FlowDiagramPlugin extends Plugin {
 		new Notice("Flow Diagram: 図が表示されていないため GUI 編集を開始できませんでした。図の右上の ✏ ボタンを使ってください。");
 	}
 
+	/** 設定の変更を表示中の図に反映する */
+	refreshViews() {
+		for (const v of this.views) v.refreshSettings();
+	}
+
 	/** フックを有効にする前に描画済みの図を描き直す */
 	rerenderOpenNotes() {
 		for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {

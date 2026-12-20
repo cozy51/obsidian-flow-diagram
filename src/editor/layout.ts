@@ -292,3 +292,18 @@ export function snapToLane(
 	}
 	return out;
 }
+
+/**
+ * レーンをドラッグして並べ替えるときの移動先。
+ * index は移動するレーンを除いた並びでの位置、at は挿入位置を示す線の交差方向の座標。
+ */
+export function laneDropTarget(model: FlowModel, bands: LaneBand[], laneId: string, center: number): { index: number; at: number } {
+	const horizontal = model.view.lanes !== "vertical";
+	const others = bands.filter((b) => b.id && b.id !== laneId);
+	const c0 = (b: LaneBand) => (horizontal ? b.y : b.x);
+	const len = (b: LaneBand) => (horizontal ? b.h : b.w);
+	const index = others.filter((b) => c0(b) + len(b) / 2 < center).length;
+	if (others.length === 0) return { index: 0, at: center };
+	const at = index < others.length ? c0(others[index]) : c0(others[others.length - 1]) + len(others[others.length - 1]);
+	return { index, at };
+}

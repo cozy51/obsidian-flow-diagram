@@ -7,7 +7,7 @@
 ## 独自メタ情報（version 1）
 
 ```
-%% flow-diagram: version=1 layout=manual edge=step lanes=horizontal numbering=on
+%% flow-diagram: version=1 layout=manual edge=step lanes=horizontal numbering=on theme=blue
 %% flow-diagram: pos <ノードID> <x> <y>
 %% flow-diagram: node <ノードID> w=<幅> h=<高さ> fs=<文字サイズ>
 %% flow-diagram: collapse <ノードID>
@@ -22,6 +22,7 @@
 | `edge` | 接続線の経路 `step`（直角）/ `straight`（直線）。曲線（既定）の場合は出力しない |
 | `lanes` | スイムレーン表示 `horizontal` / `vertical` |
 | `numbering` | 階層番号の表示 `on` |
+| `theme` | カスタム表示・GUI 編集の配色テーマ `default` / `mono` / `blue` / `green` / `warm` / `pop`。未指定なら設定の既定テーマ。知らない値は無視する（行は保持） |
 | `pos` | ノード左上の座標（整数）。存在しないノードの座標は読み込み時に破棄する |
 | `node` | カスタム表示用のノード幅・高さ・文字サイズ（指定したものだけ） |
 | `collapse` | 折りたたんだノード |

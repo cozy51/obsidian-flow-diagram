@@ -320,6 +320,7 @@ function metaLines(source: SourceDoc, model: FlowModel, ind: string): string[] {
 	if (v.edgeRouting !== "bezier") head.push(`edge=${v.edgeRouting}`);
 	if (v.lanes !== "none") head.push(`lanes=${v.lanes}`);
 	if (v.numbering) head.push("numbering=on");
+	if (v.theme) head.push(`theme=${v.theme}`);
 	const body: string[] = [];
 	const ids = new Set(model.nodes.map((n) => n.id));
 	if (model.layout === "manual") {

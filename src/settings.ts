@@ -1,5 +1,7 @@
 import { App, PluginSettingTab, Setting } from "obsidian";
 import type FlowDiagramPlugin from "./main";
+import { THEMES, ThemeId } from "./flowchart/types";
+import { THEME_LABELS } from "./editor/themes";
 
 export interface FlowDiagramSettings {
 	/** 既定の表示モード */
@@ -10,6 +12,8 @@ export interface FlowDiagramSettings {
 	editorHeight: number;
 	/** ユーザーテンプレートのフォルダ */
 	templateFolder: string;
+	/** 図にテーマの指定がないときのテーマ */
+	defaultTheme: ThemeId;
 }
 
 export const DEFAULT_SETTINGS: FlowDiagramSettings = {
@@ -17,6 +21,7 @@ export const DEFAULT_SETTINGS: FlowDiagramSettings = {
 	newNodeLabel: "ノード",
 	editorHeight: 440,
 	templateFolder: "Flow Diagram Templates",
+	defaultTheme: "default",
 };
 
 export class FlowDiagramSettingTab extends PluginSettingTab {
@@ -46,6 +51,18 @@ export class FlowDiagramSettingTab extends PluginSettingTab {
 						await save();
 					}),
 			);
+
+		new Setting(containerEl)
+			.setName("既定のテーマ")
+			.setDesc("カスタム表示・GUI 編集での図の配色。図ごとのテーマは GUI 編集のツールバーで選べます（図ごとの指定が優先）。「標準」以外を選ぶと、表示が「自動」の図はカスタム表示になります。")
+			.addDropdown((d) => {
+				for (const t of THEMES) d.addOption(t, `${THEME_LABELS[t].label}（${THEME_LABELS[t].description}）`);
+				d.setValue(this.plugin.settings.defaultTheme).onChange(async (v) => {
+					this.plugin.settings.defaultTheme = v as ThemeId;
+					await save();
+					this.plugin.refreshViews();
+				});
+			});
 
 		new Setting(containerEl)
 			.setName("新しいノードの文字")
