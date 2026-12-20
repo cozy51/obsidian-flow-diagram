@@ -23,7 +23,7 @@ import { Direction, EdgeRouting, FlowEdge, FlowModel, LaneMode, Point } from "..
 import { EditorContext, EditorContextValue } from "./context";
 import { edgeLook, hiddenNodes, hierarchyNumbers, lookOf, nodeProps } from "./display";
 import { EdgeView, FlowRFEdge } from "./EdgeView";
-import { autoLayout, Box, DEFAULT_FONT, laneLayout, LaneBand, laneOf, sizeOf, subgraphBoxes } from "./layout";
+import { autoLayout, Box, DEFAULT_FONT, laneLayout, LaneBand, laneOf, sizeOf, snapToLane, subgraphBoxes } from "./layout";
 import { FlowRFNode, NodeView } from "./NodeView";
 import { PropertiesPanel, Selection } from "./PropertiesPanel";
 
@@ -65,7 +65,7 @@ const FLOW_ID_BASE = Math.random().toString(36).slice(2, 8);
 /** エディタ間で共有するクリップボード（同じノート内の別の図にも貼り付けられる） */
 let clipboard: Clipboard | null = null;
 
-type BoxData = { title: string; w: number; h: number; fill?: string; stroke?: string; horizontal?: boolean; alt?: boolean };
+type BoxData = { title: string; w: number; h: number; fill?: string; stroke?: string; horizontal?: boolean; alt?: boolean; drop?: boolean };
 type GroupBoxNode = Node<BoxData, "groupbox">;
 
 function GroupBox({ data, selected }: { data: BoxData; selected?: boolean }) {
@@ -79,10 +79,11 @@ function GroupBox({ data, selected }: { data: BoxData; selected?: boolean }) {
 function LaneView({ data, selected }: { data: BoxData; selected?: boolean }) {
 	return (
 		<div
-			className={`fd-lane${data.horizontal ? " is-horizontal" : " is-vertical"}${data.alt ? " is-alt" : ""}${selected ? " is-selected" : ""}`}
+			className={`fd-lane${data.horizontal ? " is-horizontal" : " is-vertical"}${data.alt ? " is-alt" : ""}${data.drop ? " is-drop-target" : ""}${selected ? " is-selected" : ""}`}
 			style={{ width: data.w, height: data.h, background: data.fill, borderColor: data.stroke }}
 		>
 			<div className="fd-lane-title">{data.title}</div>
+			{data.drop ? <div className="fd-lane-drop-hint">ここへ移動</div> : null}
 		</div>
 	);
 }
@@ -191,7 +192,7 @@ function Inner(props: FlowEditorProps) {
 		let positions: Record<string, Point> = model.layout === "manual" ? { ...auto, ...model.positions } : auto;
 		let bands: LaneBand[] = [];
 		if (lanesOn) {
-			const r = laneLayout(model, positions, visibleIds, model.layout !== "manual");
+			const r = laneLayout(model, positions, visibleIds);
 			positions = r.positions;
 			bands = r.bands;
 		}
@@ -357,13 +358,40 @@ function Inner(props: FlowEditorProps) {
 		[model],
 	);
 
+	/** ドラッグ中、移動先になるレーンを強調する */
+	const dropLane = useRef<string | null | undefined>(undefined);
+	const showDropLane = (target: string | null | undefined) => {
+		if (dropLane.current === target) return;
+		dropLane.current = target;
+		const id = target === undefined ? null : `${LANE_PREFIX}${target ?? ""}`;
+		setNodes((ns) => ns.map((n) => (n.type === "lane" && !!(n.data as BoxData).drop !== (n.id === id) ? { ...n, data: { ...n.data, drop: n.id === id } } : n)));
+	};
+
 	const onNodeDrag = useCallback((_: unknown, node: Node) => {
+		if (lanesOn && node.type === "flow" && !readOnly) {
+			const n = model.nodes.find((x) => x.id === node.id);
+			if (n) {
+				const s = sizeOf(model, n);
+				const target = containerAt(center(node.position, s.w, s.h));
+				showDropLane(target !== undefined && target !== laneOf(model, n.id) ? target : undefined);
+			}
+		}
 		const g = groupDrag.current;
 		if (!g || node.id !== g.id) return;
 		const dx = node.position.x - g.start.x;
 		const dy = node.position.y - g.start.y;
 		setNodes((ns) => ns.map((n) => (g.members.has(n.id) ? { ...n, position: { x: (g.members.get(n.id) as Point).x + dx, y: (g.members.get(n.id) as Point).y + dy } } : n)));
-	}, []);
+	}, [model, info, lanesOn, readOnly]);
+
+	/**
+	 * ノードを別のレーンへ移す。手動配置では移動先レーンの中央へ寄せ、
+	 * レーンの幅が不自然に広がったり、ノードがレーンの境目に残ったりしないようにする。
+	 */
+	const moveToLane = (base: FlowModel, ids: string[], lane: string | null, pos: Record<string, Point> = info.positions): FlowModel => {
+		const next = ops.moveNodesToGroup(base, ids, lane);
+		if (next === base || base.layout !== "manual") return next;
+		return ops.setManualPositions(next, { ...pos, ...snapToLane(base, pos, info.bands, ids, lane) });
+	};
 
 	/** ドロップ位置からノードの所属先を決める（undefined は変更なし） */
 	const containerAt = (pt: Point): string | null | undefined => {
@@ -383,6 +411,7 @@ function Inner(props: FlowEditorProps) {
 		(_: unknown, node: Node, dragged: Node[]) => {
 			const wasGroup = groupDrag.current;
 			groupDrag.current = null;
+			showDropLane(undefined);
 			const cur = currentPositions();
 			const moved = model.nodes.some((n) => {
 				const a = cur[n.id];
@@ -399,7 +428,8 @@ function Inner(props: FlowEditorProps) {
 					const target = containerAt(center(d.position, s.w, s.h));
 					if (target === undefined) continue;
 					const current = lanesOn ? laneOf(model, d.id) : (model.nodeParent[d.id] ?? null);
-					if (target !== current) next = ops.moveNodesToGroup(next, [d.id], target);
+					if (target === current) continue;
+					next = lanesOn ? moveToLane(next, [d.id], target, cur) : ops.moveNodesToGroup(next, [d.id], target);
 				}
 			}
 			commit(next);
@@ -698,7 +728,7 @@ function Inner(props: FlowEditorProps) {
 				</select>
 				<select
 					className="fd-select dropdown"
-					title="スイムレーン（トップレベルのグループをレーンとして表示）"
+					title="スイムレーン（最上位のグループをレーンとして表示）。ノードのレーンは、ノードを別のレーンへドラッグするか、プロパティの「レーン」で変更できます"
 					aria-label="スイムレーン"
 					value={model.view.lanes}
 					onChange={(e) => {
@@ -788,7 +818,7 @@ function Inner(props: FlowEditorProps) {
 					>
 						{readOnly ? null : <Background gap={20} size={1} />}
 					</ReactFlow>
-					{!readOnly && panelOpen && hasSelection ? <PropertiesPanel model={model} sel={sel} commit={commit} onClose={() => setPanelOpen(false)} /> : null}
+					{!readOnly && panelOpen && hasSelection ? <PropertiesPanel model={model} sel={sel} commit={commit} onMoveToLane={(ids, lane) => commit(moveToLane(model, ids, lane))} onClose={() => setPanelOpen(false)} /> : null}
 					{categoriesUsed.length ? (
 						<div className="fd-legend" aria-label="凡例">
 							{categoriesUsed.map((c) => (

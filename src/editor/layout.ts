@@ -173,14 +173,10 @@ export function laneOf(model: FlowModel, nodeId: string): string | null {
 
 /**
  * スイムレーンの帯を計算する。
- * shift=true（自動配置）のときは、レーンが重ならないようにノードをずらした座標も返す。
+ * 自動配置・手動配置とも、レーンが離れたり重なったりしないよう隙間なく並べ、
+ * レーンごとにノードを（レーン内の相対位置は保ったまま）ずらした座標も返す。
  */
-export function laneLayout(
-	model: FlowModel,
-	pos: Record<string, Point>,
-	visibleIds: string[],
-	shift: boolean,
-): { positions: Record<string, Point>; bands: LaneBand[] } {
+export function laneLayout(model: FlowModel, pos: Record<string, Point>, visibleIds: string[]): { positions: Record<string, Point>; bands: LaneBand[] } {
 	const horizontal = model.view.lanes !== "vertical"; // horizontal: 帯が横長（上下に並ぶ）
 	const lanes = model.subgraphs.filter((s) => !s.parent);
 	const groups = new Map<string | null, string[]>();
@@ -217,20 +213,16 @@ export function laneLayout(
 		const lo = Math.min(...rs.map((r) => r.c0));
 		const hi = Math.max(...rs.map((r) => r.c1));
 		const thick = Math.max(min, hi - lo + LANE_PAD * 2);
-		if (shift) {
-			if (first) cursor = lo - LANE_PAD;
-			const delta = cursor + (thick - (hi - lo)) / 2 - lo;
-			for (const m of members) {
-				const p = out[m];
-				out[m] = horizontal ? { x: p.x, y: Math.round(p.y + delta) } : { x: Math.round(p.x + delta), y: p.y };
-			}
-			cross.push({ id, c0: cursor, c1: cursor + thick });
-			cursor += thick;
-		} else {
-			const c0 = lo - LANE_PAD;
-			cross.push({ id, c0, c1: c0 + thick });
-			cursor = Math.max(cursor, c0 + thick);
+		// 帯の中央にそろえる。整数で計算し、手動配置で保存・再表示を繰り返しても位置がずれないようにする
+		const offset = Math.round((thick - (hi - lo)) / 2);
+		if (first) cursor = lo - offset;
+		const delta = cursor + offset - lo;
+		for (const m of members) {
+			const p = out[m];
+			out[m] = horizontal ? { x: p.x, y: p.y + delta } : { x: p.x + delta, y: p.y };
 		}
+		cross.push({ id, c0: cursor, c1: cursor + thick });
+		cursor += thick;
 		first = false;
 	}
 	const all = visibleIds.filter((id) => out[id]).map((id) => rect(id, out[id]));
@@ -243,4 +235,60 @@ export function laneLayout(
 			: { id: c.id, title: titleOf(c.id), x: c.c0, y: m0, w: c.c1 - c.c0, h: m1 - m0 },
 	);
 	return { positions: out, bands };
+}
+
+const SNAP_GAP = 30;
+
+/**
+ * ノードを別のレーンへ移すときの座標。移動先レーンの中央に置き、
+ * 同じ高さ（横レーンでは同じ横位置）に他のノードがあれば、その隣に並べる。
+ * レーン外へ移す場合で帯がなければ、最後のレーンの外側に置く。
+ */
+export function snapToLane(
+	model: FlowModel,
+	pos: Record<string, Point>,
+	bands: LaneBand[],
+	ids: string[],
+	lane: string | null,
+): Record<string, Point> {
+	const horizontal = model.view.lanes !== "vertical";
+	const nodeById = new Map(model.nodes.map((n) => [n.id, n]));
+	const band = bands.find((b) => b.id === lane);
+	const last = bands[bands.length - 1];
+	// 帯の中央（交差方向）
+	const mid = band
+		? horizontal
+			? band.y + band.h / 2
+			: band.x + band.w / 2
+		: last
+			? (horizontal ? last.y + last.h : last.x + last.w) + LANE_DEFAULT / 2
+			: 0;
+	const moving = new Set(ids);
+	const placed: { id: string; c0: number; c1: number; m0: number; m1: number }[] = [];
+	for (const n of model.nodes) {
+		if (moving.has(n.id) || !pos[n.id] || laneOf(model, n.id) !== lane) continue;
+		const s = sizeOf(model, n);
+		const p = pos[n.id];
+		placed.push(horizontal ? { id: n.id, c0: p.y, c1: p.y + s.h, m0: p.x, m1: p.x + s.w } : { id: n.id, c0: p.x, c1: p.x + s.w, m0: p.y, m1: p.y + s.h });
+	}
+	const out: Record<string, Point> = {};
+	for (const id of ids) {
+		const n = nodeById.get(id);
+		const p = pos[id];
+		if (!n || !p) continue;
+		const s = sizeOf(model, n);
+		const len = horizontal ? s.h : s.w;
+		const m0 = horizontal ? p.x : p.y;
+		const m1 = m0 + (horizontal ? s.w : s.h);
+		let c0 = Math.round(mid - len / 2);
+		// 進行方向で重なるノードと交差方向でも重なる場合は、隣へずらす
+		for (let guard = 0; guard < placed.length + 1; guard++) {
+			const hit = placed.find((q) => q.m0 < m1 && m0 < q.m1 && q.c0 < c0 + len && c0 < q.c1);
+			if (!hit) break;
+			c0 = Math.round(hit.c1 + SNAP_GAP);
+		}
+		placed.push({ id, c0, c1: c0 + len, m0, m1 });
+		out[id] = horizontal ? { x: p.x, y: c0 } : { x: c0, y: p.y };
+	}
+	return out;
 }

@@ -329,6 +329,24 @@
 .fd-lane.is-selected {
 	border: 2px solid var(--interactive-accent);
 }
+/* ドラッグ中の移動先レーン */
+.fd-lane.is-drop-target {
+	border: 2px dashed var(--interactive-accent);
+	background: rgba(var(--interactive-accent-rgb, 100, 100, 255), 0.12);
+}
+.fd-lane-drop-hint {
+	position: absolute;
+	left: 50%;
+	bottom: 8px;
+	transform: translateX(-50%);
+	padding: 2px 8px;
+	border-radius: var(--radius-s);
+	background: var(--interactive-accent);
+	color: var(--text-on-accent);
+	font-size: 12px;
+	white-space: nowrap;
+	pointer-events: none;
+}
 .fd-lane-title {
 	position: absolute;
 	font-size: 13px;
