@@ -21,4 +21,5 @@ Obsidian プラグイン「Flow Diagram」（ID: `flow-diagram`）。Mermaid flo
 - UI 文言・ツールチップは日本語。色は Obsidian の CSS 変数を使う。
 - 機能は独立させ、使わない機能で通常操作が複雑にならないようにする（`docs/roadmap.md`）。
 - `fd` で始まる classDef 名（`fdRootCause` など）は本プラグインの分類用（`src/flowchart/categories.ts`）。
+- 利用者は BRAT で更新する。`main` に取り込んだ version が未リリースなら自動でリリースされる。プラグインの動作を変えたら `npm version patch --no-git-tag-version` で version を上げ、`CHANGELOG.md` に節を追加する。
 - 報告では「自動テストで確認」「ブラウザで確認」「Obsidian 実機で未確認」を区別する。

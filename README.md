@@ -3,7 +3,7 @@
 Obsidian 標準の Mermaid をベースに、**flowchart をマウス操作で作成・編集**できるプラグインです。
 保存形式は Markdown 内の**標準 Mermaid コード**のままなので、プラグインを無効化しても Obsidian 標準の Mermaid でそのまま閲覧できます。
 
-> 現在のバージョン: 0.2.0（Phase 1〜3 を実装）。Obsidian 実機での動作確認はまだ十分ではありません。下記「既知の制約」「確認状況」を参照してください。
+> 現在のバージョン: 0.2.1（Phase 1〜3 を実装）。Obsidian 実機での動作確認はまだ十分ではありません。下記「既知の制約」「確認状況」を参照してください。
 
 ## インストール
 
@@ -17,8 +17,12 @@ Obsidian 標準の Mermaid をベースに、**flowchart をマウス操作で�
 2. Vault の `.obsidian/plugins/flow-diagram/` フォルダ（なければ作成）に 3 ファイルを置きます。
 3. Obsidian を再起動（またはコミュニティプラグイン一覧を再読み込み）し、「設定 → コミュニティプラグイン」で **Flow Diagram** を有効化します。
 
-### BRAT
-[BRAT](https://github.com/TfTHacker/obsidian42-brat) で `cozy51/obsidian-flow-diagram` を追加すると、リリースから自動で取得・更新できます。
+### BRAT（自動更新）
+1. コミュニティプラグインから [BRAT](https://github.com/TfTHacker/obsidian42-brat) をインストールして有効化します。
+2. コマンドパレットの「BRAT: Plugins: Add a beta plugin for testing (with or without version)」で `cozy51/obsidian-flow-diagram` を入力し、バージョンは「Latest」を選んで追加します。
+3. 以後の更新は、コマンド「BRAT: Plugins: Check for updates to all beta plugins and UPDATE」で取り込みます。BRAT の設定で起動時の自動更新を有効にすることもできます。
+
+手動でインストール済みの場合も、同じ手順で追加すれば BRAT の更新対象になります（特定のバージョンを選ぶと固定され、更新されません）。
 
 ### ソースからビルド
 1. Node.js 18 以上で、このリポジトリをクローンしてビルドします。
@@ -29,7 +33,14 @@ Obsidian 標準の Mermaid をベースに、**flowchart をマウス操作で�
 2. 生成された `main.js`・`styles.css` と `manifest.json` を、Vault の `.obsidian/plugins/flow-diagram/` にコピーします。
 
 ### リリースの作り方（開発者向け）
-`manifest.json`・`package.json`・`versions.json` のバージョンを更新して `main` に取り込み、同じバージョン名のタグ（例：`0.2.0`、先頭に `v` は付けない）を push します。GitHub Actions（`.github/workflows/release.yml`）がビルドしてリリースを作成します。Actions 画面から「Release」ワークフローを手動実行することもできます。
+1. バージョンを上げます（`package.json`・`package-lock.json`・`manifest.json`・`versions.json` をまとめて更新）。
+   ```bash
+   npm version patch --no-git-tag-version
+   ```
+2. `CHANGELOG.md` に `## [新しいバージョン]` の節を追加します（リリースノートになります）。
+3. `main` に取り込むと、GitHub Actions（`.github/workflows/release.yml`）がビルドし、タグとリリースを作成します。タグの push は不要です。
+
+バージョンを上げずに `main` に取り込んだ変更は、BRAT には配布されません。リリース作成に失敗した場合は、Actions 画面から「Release」を `main` で手動実行できます。
 
 ## 操作方法
 
@@ -144,7 +155,7 @@ flowchart LR
 - SVG / PNG 書き出しは標準 Mermaid の描画を画像化します（カスタム表示の配置は反映されません）。
 - GUI 編集中にブロックが再描画されると（ノートの再読み込みなど）、未保存の変更は失われます。
 
-## 確認状況（0.2.0）
+## 確認状況（0.2.1）
 
 | 区分 | 内容 |
 |---|---|
