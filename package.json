@@ -1,6 +1,6 @@
 {
   "name": "obsidian-flow-diagram",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Mermaid flowchart を GUI で編集する Obsidian プラグイン",
   "main": "main.js",
   "private": true,
@@ -9,6 +9,7 @@
     "build": "tsc --noEmit && node esbuild.config.mjs production",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "version": "node scripts/sync-version.mjs",
     "harness": "node scripts/build-harness.mjs"
   },
   "license": "MIT",
